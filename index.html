@@ -797,6 +797,27 @@
     .fit-tools select { width: auto; min-width: 88px; }
     .tip-list { margin: 0; padding-left: 18px; }
     .tip-list li { margin: 6px 0; }
+    .saved-pill {
+      display: inline-flex;
+      align-items: center;
+      border-radius: 999px;
+      padding: 4px 10px;
+      background: #D9F3E4;
+      color: #245C3D;
+      font-size: 12px;
+      font-weight: 800;
+    }
+    .saved-pill[hidden] { display: none; }
+    .fit-day { cursor: grab; }
+    .coach-log { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; max-height: 220px; overflow: auto; }
+    .coach-msg { padding: 10px 12px; border-radius: 14px; background: #F8EEFF; }
+    .coach-msg.me { background: #EDE4F7; }
+    .coach-compare { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+    .coach-compare article { border: 1px solid var(--line); border-radius: 14px; padding: 10px; background: #fff; }
+    @media (max-width: 800px) {
+      .fit-week { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+      .coach-compare { grid-template-columns: 1fr; }
+    }
     @media (max-width: 900px) {
       .fit-week { grid-template-columns: repeat(2, minmax(0, 1fr)); }
       .fit-ex .fit-meta { grid-template-columns: repeat(2, minmax(0, 1fr)); }
@@ -1063,6 +1084,14 @@
       personalWeek: todayISO(),
       mealWeek: todayISO(),
       fitnessDay: (new Date().getDay() + 6) % 7,
+      fitnessScope: "week",
+      savedAt: 0,
+      coachOpen: false,
+      coachBusy: false,
+      coachNote: "",
+      coachMessages: [],
+      coachProposal: null,
+      coachUndo: null,
       moreOpen: false,
       editingQuote: false,
       modal: null,
@@ -1264,14 +1293,7 @@
         };
       }
       return {
-        types: [
-          { id: "strength", name: "Lower-body strength" },
-          { id: "core", name: "Core" },
-          { id: "cardio", name: "Cardio" },
-          { id: "dance", name: "Dance" },
-          { id: "flex", name: "Flexibility" },
-          { id: "rest", name: "Rest" }
-        ],
+        types: fitnessTypeCatalog(),
         days: [
           day("fit-mon", 0, "Lower body + core", "strength", warm.concat(legs, core, flex)),
           day("fit-tue", 1, "Dance day", "dance", warm.concat([
@@ -1294,8 +1316,89 @@
         checks: {},
         log: [],
         bodyWeights: [],
-        startWeight: ""
+        startWeight: "",
+        todayPlan: null
       };
+    }
+    function fitnessTypeCatalog() {
+      return [
+        { id: "strength", name: "Lower body strength" },
+        { id: "core", name: "Core" },
+        { id: "upper", name: "Upper/full body" },
+        { id: "dance", name: "Dance" },
+        { id: "cardio", name: "Outdoor run or incline" },
+        { id: "run", name: "Outdoor run" },
+        { id: "incline", name: "Incline + sprints" },
+        { id: "flex", name: "Flexibility/splits" },
+        { id: "recover", name: "Active recovery" },
+        { id: "rest", name: "Rest" }
+      ];
+    }
+    function starterExercisesForType(typeId) {
+      var warm = [
+        starterExercise("Warm-up march or easy dance", "", "", "5 min", "Start easy"),
+        starterExercise("Leg swings", "1", "8 each", "", ""),
+        starterExercise("Arm circles", "1", "10", "", "")
+      ];
+      var core = [
+        starterExercise("Dead bugs", "2", "8 each", "", "Bodyweight"),
+        starterExercise("Plank", "3", "", "30 sec", "Bodyweight"),
+        starterExercise("Hollow hold", "3", "", "20 sec", "Bodyweight"),
+        starterExercise("Leg raises", "2", "10", "", "Bodyweight"),
+        starterExercise("Side plank", "2", "", "20 sec", "Bodyweight")
+      ];
+      var flex = [
+        starterExercise("Flexibility warm-up", "", "", "3 min", "Warm up before splits"),
+        starterExercise("Hip flexor stretch", "2", "", "30 sec each", ""),
+        starterExercise("Hamstring stretch", "2", "", "30 sec", ""),
+        starterExercise("Front splits", "2", "", "30 sec each", "Only as far as comfortable"),
+        starterExercise("Middle splits", "2", "", "30 sec", "Only as far as comfortable")
+      ];
+      var legs = [
+        starterExercise("Squats", "3", "10", "", "Bodyweight or optional weights"),
+        starterExercise("Lunges or split squats", "3", "8 each", "", "Bodyweight or optional weights"),
+        starterExercise("Hip thrusts or glute bridges", "3", "12", "", "Bodyweight or optional weights"),
+        starterExercise("Romanian deadlifts", "3", "10", "", "Bodyweight or optional weights"),
+        starterExercise("Step-ups", "3", "8 each", "", "Bodyweight or optional weights"),
+        starterExercise("Calf raises", "3", "15", "", "Bodyweight or optional weights")
+      ];
+      var upper = [
+        starterExercise("Push-ups or incline push-ups", "3", "8", "", "Bodyweight"),
+        starterExercise("Pike push-ups or shoulder press", "3", "8", "", "Bodyweight or optional weights"),
+        starterExercise("Rows or backpack rows", "3", "10", "", "Bodyweight or optional weights"),
+        starterExercise("Glute bridge", "2", "12", "", "Bodyweight")
+      ];
+      if (typeId === "strength") return warm.concat(legs, core.slice(0, 3), flex.slice(0, 2));
+      if (typeId === "core") return warm.concat(core, flex.slice(0, 2));
+      if (typeId === "upper") return warm.concat(upper, core.slice(0, 3));
+      if (typeId === "dance") return warm.concat([starterExercise("Dance class or practice", "", "", "30-45 min", "Counts as cardio")], flex.slice(0, 3));
+      if (typeId === "run" || typeId === "cardio") return warm.concat([
+        starterExercise(typeId === "cardio" ? "Outdoor run or incline walk" : "Outdoor run", "", "", "20-30 min", "Easy to moderate, not a 5K plan"),
+        starterExercise("Sprint intervals", "6", "", "20 sec", "Sprints only, with easy recovery")
+      ], flex.slice(0, 2));
+      if (typeId === "incline") return warm.concat([
+        starterExercise("Incline walk", "", "", "15-20 min", "Steady"),
+        starterExercise("Sprint intervals", "6", "", "20 sec", "Sprints only, with easy recovery")
+      ], flex.slice(0, 2));
+      if (typeId === "flex") return flex;
+      if (typeId === "recover") return [
+        starterExercise("Easy walk or gentle dance", "", "", "15 min", "Keep it easy"),
+        starterExercise("Light stretch", "", "", "10 min", "")
+      ];
+      if (typeId === "rest") return [starterExercise("Rest or light stretch", "", "", "10 min", "Keep it easy")];
+      return warm.concat([starterExercise("Your exercises", "", "", "", "Edit this custom day")]);
+    }
+    function dayNameForType(typeId) {
+      var type = fitnessTypeCatalog().find(function (item) { return item.id === typeId; });
+      if (type) return type.name;
+      var custom = (state.fitness.types || []).find(function (item) { return item.id === typeId; });
+      return custom ? custom.name : "Workout";
+    }
+    function withExerciseIds(dayId, exercises) {
+      return exercises.map(function (exercise, index) {
+        exercise.id = dayId + "-ex-" + index + "-" + Date.now().toString(36);
+        return exercise;
+      });
     }
     function ensurePlannerSeeds() {
       var changed = false;
@@ -1306,7 +1409,11 @@
       if (!state.fitness.checks) state.fitness.checks = {};
       if (!state.fitness.log) state.fitness.log = [];
       if (!state.fitness.bodyWeights) state.fitness.bodyWeights = [];
-      if (!state.fitness.types) state.fitness.types = starterFitness().types;
+      if (!state.fitness.types) state.fitness.types = fitnessTypeCatalog();
+      fitnessTypeCatalog().forEach(function (type) {
+        if (!state.fitness.types.some(function (item) { return item.id === type.id; })) state.fitness.types.push(type);
+      });
+      if (state.fitness.todayPlan === undefined) state.fitness.todayPlan = null;
       if (!Array.isArray(state.proteinIdeas)) {
         state.proteinIdeas = starterProteinIdeas();
         changed = true;
@@ -1357,6 +1464,35 @@
         toast("Could not save. This browser may be blocking storage.");
       }
       scheduleAutoPush();
+    }
+    function markSaved() {
+      ui.savedAt = Date.now();
+      var pill = document.getElementById("fit-saved");
+      if (pill) pill.hidden = false;
+    }
+    function flushFitnessFields() {
+      if (!state.fitness || !state.fitness.days) return false;
+      var changed = false;
+      document.querySelectorAll('[data-action="fit-field"]').forEach(function (el) {
+        var day = currentFitnessEditDay();
+        var exercise = day && findById(day.exercises || [], el.getAttribute("data-id"));
+        var field = el.getAttribute("data-field");
+        if (exercise && field && exercise[field] !== el.value) {
+          exercise[field] = el.value;
+          changed = true;
+        }
+      });
+      if (changed) {
+        save();
+        markSaved();
+      }
+      return changed;
+    }
+    function currentFitnessEditDay() {
+      if (state.fitness.todayPlan && state.fitness.todayPlan.date === todayISO() && Number(ui.fitnessDay) === ((new Date().getDay() + 6) % 7)) {
+        return state.fitness.todayPlan;
+      }
+      return fitnessDayByWeekday(ui.fitnessDay);
     }
     function toast(message) {
       var el = document.getElementById("toast");
@@ -1455,6 +1591,7 @@
     }
 
     function render() {
+      flushFitnessFields();
       renderChrome();
       var main = document.getElementById("main");
       var oldWrap = main.querySelector(".timeline-wrap");
@@ -1504,7 +1641,7 @@
             return '<div class="item' + (item.done ? " done" : "") + '">' +
               '<span class="priority-num">' + (index + 1) + "</span>" +
               '<input class="check" type="checkbox" data-action="toggle-priority" data-id="' + esc(item.id) + '"' + (item.done ? " checked" : "") + " />" +
-              '<span class="item-text">' + esc(item.text) + "</span>" +
+              '<span class="item-text">' + esc(item.text) + sourceTag(item) + "</span>" +
               '<button type="button" class="icon-btn" data-action="edit-priority" data-id="' + esc(item.id) + '" aria-label="Edit priority">✎</button>' +
               '<button type="button" class="icon-btn" data-action="delete-priority" data-id="' + esc(item.id) + '" aria-label="Delete priority">×</button>' +
               "</div>";
@@ -1615,6 +1752,7 @@
       return (state.fitness.days || []).find(function (day) { return Number(day.weekday) === Number(weekday); }) || state.fitness.days[0];
     }
     function todayFitnessDay() {
+      if (state.fitness.todayPlan && state.fitness.todayPlan.date === todayISO()) return state.fitness.todayPlan;
       return fitnessDayByWeekday((new Date().getDay() + 6) % 7);
     }
     function exerciseDetail(exercise) {
@@ -1651,7 +1789,8 @@
           '<span class="item-text"><strong>' + esc(exercise.name) + "</strong>" + sourceTag(exercise) + "<div class='small muted'>" + esc(exerciseDetail(exercise)) + "</div></span></div>";
       }).join("");
       return '<section class="card span-2"><div class="card-head"><h2>Today’s workout</h2>' +
-        '<button type="button" class="btn-light btn-small" data-page="fitness">Open Fitness</button></div>' +
+        '<div class="row"><button type="button" class="btn btn-small" data-action="open-coach">Ask coach</button>' +
+        '<button type="button" class="btn-light btn-small" data-page="fitness">Open Fitness</button></div></div>' +
         '<p class="muted small" style="margin-bottom:10px">' + esc(day.name) + " · " + esc(fitnessTypeName(day.typeId)) + "</p>" +
         '<div class="list">' + (rows || emptyState("Nothing planned today", "Add exercises on the Fitness page.")) + "</div>" +
         '<div class="row" style="margin-top:12px;flex-wrap:wrap">' +
@@ -1671,10 +1810,11 @@
         '<form class="row" style="margin-top:12px" data-form="protein"><input class="grow" name="text" type="text" maxlength="80" placeholder="Add a protein idea" required /><button class="btn" type="submit">Add</button></form></section>';
     }
     function renderFitness() {
-      var selected = fitnessDayByWeekday(ui.fitnessDay) || state.fitness.days[0];
+      var selected = currentFitnessEditDay() || fitnessDayByWeekday(ui.fitnessDay) || state.fitness.days[0];
       var week = state.fitness.days.slice().sort(function (a, b) { return a.weekday - b.weekday; }).map(function (day) {
-        return '<button type="button" class="fit-day' + (Number(day.weekday) === Number(ui.fitnessDay) ? " active" : "") + '" data-action="select-fit-day" data-day="' + day.weekday + '">' +
-          "<strong>" + DOW[day.weekday] + "</strong><span>" + esc(day.name) + "</span></button>";
+        var shown = (state.fitness.todayPlan && state.fitness.todayPlan.date === todayISO() && Number(day.weekday) === ((new Date().getDay() + 6) % 7)) ? state.fitness.todayPlan : day;
+        return '<button type="button" draggable="true" class="fit-day' + (Number(day.weekday) === Number(ui.fitnessDay) ? " active" : "") + '" data-action="select-fit-day" data-day="' + day.weekday + '">' +
+          "<strong>" + DOW[day.weekday] + "</strong><span>" + esc(shown.name) + "</span></button>";
       }).join("");
       var typeOptions = state.fitness.types.map(function (type) {
         return '<option value="' + esc(type.id) + '"' + (selected.typeId === type.id ? " selected" : "") + ">" + esc(type.name) + "</option>";
@@ -1697,7 +1837,7 @@
             '<button type="button" class="icon-btn" data-action="fit-down" data-id="' + esc(exercise.id) + '" aria-label="Move down">↓</button>' +
             '<button type="button" class="icon-btn" data-action="edit-fit-ex" data-id="' + esc(exercise.id) + '" aria-label="Edit exercise">✎</button>' +
             '<button type="button" class="icon-btn" data-action="delete-fit-ex" data-id="' + esc(exercise.id) + '" aria-label="Delete exercise">×</button>' +
-            '<select data-action="move-fit-ex" data-id="' + esc(exercise.id) + '" aria-label="Move to day">' + dayOptions.replace('value="' + selected.weekday + '"', 'value="' + selected.weekday + '" selected') + "</select>" +
+            '<select data-action="move-fit-ex" data-id="' + esc(exercise.id) + '" aria-label="Move to day">' + dayOptions.replace('value="' + ui.fitnessDay + '"', 'value="' + ui.fitnessDay + '" selected') + "</select>" +
           "</div></div>";
       }).join("");
       var logRows = state.fitness.log.length ? state.fitness.log.slice().reverse().slice(0, 10).map(function (entry) {
@@ -1719,12 +1859,20 @@
       }).join("") : '<p class="muted small">Optional. Log a weekly weight if you want to watch the +3 lb goal.</p>';
       return (
         '<div class="page-head"><div><h1>Fitness</h1><p class="page-sub">Get stronger, build muscle, keep your splits. Not a 5K plan.</p></div>' +
-          '<button type="button" class="btn-ghost" data-action="reset-fitness">Reset starter plan</button></div>' +
-        '<section class="card" style="margin-bottom:16px"><h2>This week</h2><div class="fit-week">' + week + "</div></section>" +
-        '<section class="card" style="margin-bottom:16px"><div class="card-head"><h2>' + esc(DOW[selected.weekday] + " · " + selected.name) + "</h2></div>" +
+          '<div class="row"><span id="fit-saved" class="saved-pill"' + (ui.savedAt && Date.now() - ui.savedAt < 4000 ? "" : " hidden") + ">Saved</span>" +
+          '<button type="button" class="btn-ghost" data-action="reset-fitness">Reset starter plan</button></div></div>' +
+        '<section class="card" style="margin-bottom:16px"><h2>This week</h2><p class="muted small">Drag a day onto another day to swap them, or use Swap.</p><div class="fit-week">' + week + "</div>" +
+          '<form class="row" style="margin-top:12px;flex-wrap:wrap" data-form="fit-swap">' +
+            '<label class="field">Swap<select name="from">' + dayOptions + "</select></label>" +
+            '<label class="field">With<select name="to">' + dayOptions + "</select></label>" +
+            '<button class="btn-light" type="submit">Swap days</button>' +
+          "</form></section>" +
+        '<section class="card" style="margin-bottom:16px"><div class="card-head"><h2>' + esc(DOW[ui.fitnessDay] + " · " + selected.name) + "</h2></div>" +
+          (state.fitness.todayPlan && state.fitness.todayPlan.date === todayISO() && Number(ui.fitnessDay) === ((new Date().getDay() + 6) % 7) ? '<p class="muted small">Today is using a one-day swap. The weekly plan is unchanged.</p>' : "") +
           '<form class="form-grid" data-form="fit-day">' +
             '<label class="field">Day name<input name="name" type="text" maxlength="40" value="' + esc(selected.name) + '" required /></label>' +
             '<label class="field">Workout type<select name="typeId">' + typeOptions + "</select></label>" +
+            '<label class="field">Apply to<select name="scope"><option value="today">Just for today</option><option value="week" selected>Every week</option></select></label>' +
             '<div class="full"><button class="btn" type="submit">Save day</button></div>' +
           "</form>" +
           '<div style="margin-top:12px">' + (exercises || emptyState("No exercises yet", "Add one below.")) + "</div>" +
@@ -1747,6 +1895,7 @@
               '<label class="field">This week<input name="weight" type="number" step="0.1" required /></label>' +
               '<div class="full"><button class="btn" type="submit">Save weight</button></div>' +
             "</form>" + weightRows + "</section>" +
+          renderCoachPanel() +
           '<section class="card span-2"><h2>Friendly tips</h2><ul class="tip-list">' +
             "<li>Progressive overload: when a move feels solid, add a rep, a set, or a little weight.</li>" +
             "<li>Leave a rest day between hard leg days so your muscles can rebuild.</li>" +
@@ -1758,6 +1907,32 @@
       );
     }
 
+    function renderCoachPanel() {
+      var messages = (ui.coachMessages || []).map(function (msg) {
+        return '<div class="coach-msg' + (msg.role === "me" ? " me" : "") + '">' + esc(msg.text) + "</div>";
+      }).join("");
+      var proposal = ui.coachProposal;
+      var compare = "";
+      if (proposal && proposal.days && proposal.days.length) {
+        compare = '<div class="coach-compare">' + proposal.days.map(function (day) {
+          var before = day.weekday === ((new Date().getDay() + 6) % 7) ? todayFitnessDay() : fitnessDayByWeekday(day.weekday);
+          var beforeList = ((before && before.exercises) || []).map(function (exercise) { return esc(exercise.name); }).join(", ") || "Nothing planned";
+          var afterList = (day.exercises || []).map(function (exercise) { return esc(exercise.name); }).join(", ") || "Rest";
+          return '<article><strong>Before · ' + esc(DOW[day.weekday]) + "</strong><p class='small'>" + esc((before && before.name) || "") + "</p><p class='small muted'>" + beforeList + "</p></article>" +
+            '<article><strong>After · ' + esc(DOW[day.weekday]) + "</strong><p class='small'>" + esc(day.name) + "</p><p class='small muted'>" + afterList + "</p></article>";
+        }).join("") + '</div><div class="row" style="margin-top:10px;flex-wrap:wrap">' +
+          '<button type="button" class="btn" data-action="coach-apply">Apply</button>' +
+          '<button type="button" class="btn-ghost" data-action="coach-undo"' + (ui.coachUndo ? "" : " disabled") + ">Undo</button></div>";
+      } else if (ui.coachUndo) {
+        compare = '<div class="row" style="margin-top:10px"><button type="button" class="btn-ghost" data-action="coach-undo">Undo</button></div>';
+      }
+      return '<section class="card span-2" id="coach-panel"><div class="card-head"><h2>Fitness coach</h2></div>' +
+        '<p class="muted small">Tell the coach what is going on today. It suggests a change, and nothing updates until you tap Apply. If the Worker, sync, or coach key is not set up, it uses built-in tips for sore days, short time, rest, rain, and rehearsal.</p>' +
+        (ui.coachNote ? '<p class="muted small">' + esc(ui.coachNote) + "</p>" : "") +
+        '<div class="coach-log">' + (messages || '<p class="muted small">Try “I’m sore from dance”, “only 20 minutes”, or “it’s raining”.</p>') + "</div>" +
+        compare +
+        '<form class="row" style="margin-top:12px" data-form="coach"><input class="grow" name="message" type="text" maxlength="500" placeholder="What is going on today?" required /><button class="btn" type="submit">Ask</button></form></section>';
+    }
     function googleDocUrl(url) {
       var value = String(url || "").trim();
       if (!/^https:\/\//i.test(value)) return "";
@@ -1979,6 +2154,9 @@
           '<div class="item-text"><div>' + esc(task.name) + sourceTag(task) + '</div><div class="task-meta">' +
             '<span class="tag ' + tagClass(workspaceName(task.workspaceId)) + '">' + esc(workspaceName(task.workspaceId)) + "</span>" +
             (task.dueDate ? '<span class="tag tag-slate">' + esc(formatShort(task.dueDate)) + "</span>" : "") +
+            (task.priority ? '<span class="tag tag-yellow">' + esc(task.priority) + " priority</span>" : "") +
+            (task.category ? '<span class="tag tag-pink">' + esc(task.category) + "</span>" : "") +
+            (task.priorityFlag ? '<span class="tag tag-blue">priority</span>' : "") +
           "</div></div>" +
           '<button type="button" class="icon-btn" data-action="edit-task" data-id="' + esc(task.id) + '" aria-label="Edit task">✎</button>' +
           '<button type="button" class="icon-btn" data-action="delete-task" data-id="' + esc(task.id) + '" aria-label="Delete task">×</button>' +
@@ -2743,7 +2921,10 @@
         }
         return;
       }
-      if (action === "select-fit-day") { ui.fitnessDay = Number(actionEl.getAttribute("data-day")); render(); return; }
+      if (action === "select-fit-day") { flushFitnessFields(); ui.fitnessDay = Number(actionEl.getAttribute("data-day")); render(); return; }
+      if (action === "open-coach") { ui.coachOpen = true; go("fitness"); setTimeout(function () { var panel = document.getElementById("coach-panel"); if (panel) panel.scrollIntoView({ block: "start" }); }, 0); return; }
+      if (action === "coach-apply") { applyCoachProposal(); return; }
+      if (action === "coach-undo") { undoCoachProposal(); return; }
       if (action === "toggle-fit-check") {
         var checks = state.fitness.checks[todayISO()] || {};
         checks[id] = !checks[id];
@@ -2761,7 +2942,7 @@
         save(); toast("Workout logged"); render(); return;
       }
       if (action === "fit-up" || action === "fit-down") {
-        var fitDay = fitnessDayByWeekday(ui.fitnessDay);
+        var fitDay = currentFitnessEditDay();
         var fitIndex = fitDay.exercises.findIndex(function (exercise) { return exercise.id === id; });
         var swap = action === "fit-up" ? fitIndex - 1 : fitIndex + 1;
         if (fitIndex >= 0 && swap >= 0 && swap < fitDay.exercises.length) {
@@ -2773,13 +2954,13 @@
         return;
       }
       if (action === "edit-fit-ex") {
-        var editDay = fitnessDayByWeekday(ui.fitnessDay);
+        var editDay = currentFitnessEditDay();
         var editEx = findById(editDay.exercises, id);
         ui.modal = { type: "text", title: "Edit exercise", label: "Exercise", value: editEx.name, onSave: function (text) { editEx.name = text; } };
         renderModal(); return;
       }
       if (action === "delete-fit-ex") {
-        var delDay = fitnessDayByWeekday(ui.fitnessDay);
+        var delDay = currentFitnessEditDay();
         delDay.exercises = delDay.exercises.filter(function (exercise) { return exercise.id !== id; });
         save(); render(); return;
       }
@@ -2826,13 +3007,13 @@
       var el = event.target;
       if (el.id === "doc-search") { ui.docQuery = el.value; render(); return; }
       if (el.matches('[data-action="fit-field"]')) {
-        var fieldDay = fitnessDayByWeekday(ui.fitnessDay);
+        var fieldDay = currentFitnessEditDay();
         var fieldEx = findById(fieldDay.exercises, el.getAttribute("data-id"));
         if (fieldEx) fieldEx[el.getAttribute("data-field")] = el.value;
-        save(); return;
+        save(); markSaved(); return;
       }
       if (el.matches('[data-action="move-fit-ex"]')) {
-        var fromDay = fitnessDayByWeekday(ui.fitnessDay);
+        var fromDay = currentFitnessEditDay();
         var moving = findById(fromDay.exercises, el.getAttribute("data-id"));
         var toDay = fitnessDayByWeekday(Number(el.value));
         if (moving && toDay && toDay.id !== fromDay.id) {
@@ -2887,6 +3068,13 @@
         state.contentIdeas = el.value;
         save();
       }
+      if (el.matches('[data-action="fit-field"]')) {
+        var liveDay = currentFitnessEditDay();
+        var liveEx = liveDay && findById(liveDay.exercises || [], el.getAttribute("data-id"));
+        if (liveEx) liveEx[el.getAttribute("data-field")] = el.value;
+        save();
+        markSaved();
+      }
       if (el.id === "journal-text") {
         var today = todayISO();
         var current = state.journal[today] || { prompt: promptFor(today), text: "" };
@@ -2913,12 +3101,15 @@
       event.preventDefault();
       var data = new FormData(form);
       var type = form.getAttribute("data-form");
-      if (type === "fit-day") {
-        var named = fitnessDayByWeekday(ui.fitnessDay);
-        named.name = String(data.get("name") || "").trim() || named.name;
-        named.typeId = String(data.get("typeId") || named.typeId);
+      if (type === "fit-swap") {
+        swapFitnessDays(Number(data.get("from")), Number(data.get("to")));
+      } else if (type === "coach") {
+        askCoach(String(data.get("message") || "").trim());
+        return;
+      } else if (type === "fit-day") {
+        applyFitnessDayChange(String(data.get("name") || "").trim(), String(data.get("typeId") || ""), String(data.get("scope") || "week"));
       } else if (type === "fit-ex") {
-        fitnessDayByWeekday(ui.fitnessDay).exercises.push({
+        currentFitnessEditDay().exercises.push({
           id: uid(),
           name: String(data.get("name") || "").trim(),
           sets: String(data.get("sets") || "").trim(),
@@ -2936,7 +3127,8 @@
         var existingWeight = state.fitness.bodyWeights.find(function (entry) { return entry.weekStart === weekStart; });
         if (existingWeight) existingWeight.weight = Number(data.get("weight"));
         else state.fitness.bodyWeights.push({ id: uid(), weekStart: weekStart, weight: Number(data.get("weight")) });
-        toast("Weight saved");
+        markSaved();
+        toast("Saved");
       } else if (type === "protein") {
         state.proteinIdeas.push({ id: uid(), text: String(data.get("text") || "").trim() });
       } else if (type === "doc") {
@@ -3263,13 +3455,21 @@
       var localFit = local.fitness || starterFitness();
       var remoteFit = remote.fitness || starterFitness();
       var baseFit = base && base.fitness ? base.fitness : null;
+      var localPlan = JSON.stringify({ types: localFit.types, days: localFit.days, todayPlan: localFit.todayPlan || null });
+      var remotePlan = JSON.stringify({ types: remoteFit.types, days: remoteFit.days, todayPlan: remoteFit.todayPlan || null });
+      var basePlan = baseFit ? JSON.stringify({ types: baseFit.types, days: baseFit.days, todayPlan: baseFit.todayPlan || null }) : null;
+      var keepLocalPlan = localPlan !== remotePlan && (!basePlan || localPlan !== basePlan || remotePlan === basePlan);
+      if (localPlan !== remotePlan && basePlan && localPlan === basePlan) keepLocalPlan = false;
+      if (localPlan !== remotePlan && !basePlan) keepLocalPlan = true;
+      var chosenFit = keepLocalPlan ? localFit : remoteFit;
       merged.fitness = {
-        types: mergeIdList(baseFit ? baseFit.types : [], localFit.types, remoteFit.types, clashes, "workout type"),
-        days: mergeIdList(baseFit ? baseFit.days : [], localFit.days, remoteFit.days, clashes, "workout day"),
+        types: chosenFit.types,
+        days: chosenFit.days,
+        todayPlan: chosenFit.todayPlan || null,
         checks: mergeMap(baseFit ? baseFit.checks : {}, localFit.checks, remoteFit.checks, clashes, "workout checks"),
         log: mergeIdList(baseFit ? baseFit.log : [], localFit.log, remoteFit.log, clashes, "workout log"),
         bodyWeights: mergeIdList(baseFit ? baseFit.bodyWeights : [], localFit.bodyWeights, remoteFit.bodyWeights, clashes, "body weight"),
-        startWeight: mergeScalar(baseFit ? baseFit.startWeight : null, localFit.startWeight, remoteFit.startWeight, clashes, "start weight")
+        startWeight: localFit.startWeight || remoteFit.startWeight || ""
       };
       merged.version = 1;
       return { state: merged, clashes: clashes };
@@ -3300,19 +3500,11 @@
         return;
       }
       if (item.type === "task") {
-        var task = findInboxMatch(state.tasks, item);
-        var taskPayload = {
-          name: item.title,
-          workspaceId: task ? task.workspaceId : "",
-          dueDate: item.date || "",
-          done: task ? !!task.done : false,
-          notes: item.notes || "",
-          source: item.source,
-          externalId: item.externalId || "",
-          inboxId: item.id
-        };
-        if (task) Object.assign(task, taskPayload);
-        else state.tasks.push(Object.assign({ id: uid() }, taskPayload));
+        upsertBotTask(item, false);
+        return;
+      }
+      if (item.type === "priority") {
+        applyBotPriority(item);
         return;
       }
       if (item.type === "goal") {
@@ -3388,6 +3580,227 @@
         });
       });
       state.botInboxRecent = state.botInboxRecent.slice(0, 12);
+    }
+    function categoryWorkspace(category) {
+      var wanted = String(category || "").toLowerCase();
+      var match = state.workspaces.find(function (ws) { return ws.name.toLowerCase() === wanted; });
+      return match ? match.id : "";
+    }
+    function upsertBotTask(item, priorityFlag) {
+      var task = findInboxMatch(state.tasks, item);
+      var taskPayload = {
+        name: item.title,
+        workspaceId: categoryWorkspace(item.category) || (task ? task.workspaceId : ""),
+        dueDate: item.date || (task ? task.dueDate : ""),
+        done: item.status === "done" ? true : (item.status === "open" ? false : (task ? !!task.done : false)),
+        notes: item.notes || "",
+        priority: item.priority || (task ? task.priority : "") || (priorityFlag ? "high" : ""),
+        category: item.category || (task ? task.category : ""),
+        priorityFlag: Boolean(priorityFlag || (task && task.priorityFlag)),
+        source: item.source,
+        externalId: item.externalId || "",
+        inboxId: item.id
+      };
+      if (task) Object.assign(task, taskPayload);
+      else if (priorityFlag) state.tasks.unshift(Object.assign({ id: uid() }, taskPayload));
+      else state.tasks.push(Object.assign({ id: uid() }, taskPayload));
+    }
+    function applyBotPriority(item) {
+      var date = item.date || todayISO();
+      if (!state.priorities[date]) state.priorities[date] = [];
+      var list = state.priorities[date];
+      var existing = findInboxMatch(list, item);
+      if (existing) {
+        existing.text = item.title;
+        existing.done = item.status === "done";
+        existing.source = item.source;
+        existing.externalId = item.externalId || "";
+        existing.inboxId = item.id;
+        return;
+      }
+      if (item.status === "done") {
+        upsertBotTask(item, true);
+        var doneTask = findInboxMatch(state.tasks, item);
+        if (doneTask) doneTask.done = true;
+        return;
+      }
+      if (list.length < 3) {
+        list.push({
+          id: uid(),
+          text: item.title,
+          done: false,
+          source: item.source,
+          externalId: item.externalId || "",
+          inboxId: item.id
+        });
+        state.priorities[date] = list;
+        return;
+      }
+      upsertBotTask(item, true);
+    }
+    function applyFitnessDayChange(name, typeId, scope) {
+      var typeChanged = false;
+      var weekday = Number(ui.fitnessDay);
+      var weekly = fitnessDayByWeekday(weekday);
+      var nextType = typeId || weekly.typeId;
+      var exercises = starterExercisesForType(nextType);
+      if (scope === "today" && weekday === ((new Date().getDay() + 6) % 7)) {
+        var base = state.fitness.todayPlan && state.fitness.todayPlan.date === todayISO() ? state.fitness.todayPlan : weekly;
+        typeChanged = nextType !== base.typeId;
+        state.fitness.todayPlan = {
+          date: todayISO(),
+          weekday: weekday,
+          name: typeChanged ? dayNameForType(nextType) : (name || base.name),
+          typeId: nextType,
+          exercises: typeChanged ? withExerciseIds("today", exercises) : (base.exercises || []).slice()
+        };
+      } else {
+        typeChanged = nextType !== weekly.typeId;
+        weekly.name = typeChanged ? dayNameForType(nextType) : (name || weekly.name);
+        weekly.typeId = nextType;
+        if (typeChanged) weekly.exercises = withExerciseIds(weekly.id, exercises);
+        if (state.fitness.todayPlan && state.fitness.todayPlan.date === todayISO() && weekday === ((new Date().getDay() + 6) % 7) && scope === "week") {
+          state.fitness.todayPlan = null;
+        }
+      }
+      ui.fitnessScope = scope;
+      save();
+      markSaved();
+    }
+    function swapFitnessDays(from, to) {
+      if (from === to) return;
+      var a = fitnessDayByWeekday(from);
+      var b = fitnessDayByWeekday(to);
+      if (!a || !b) return;
+      var name = a.name; var typeId = a.typeId; var exercises = a.exercises;
+      a.name = b.name; a.typeId = b.typeId; a.exercises = b.exercises;
+      b.name = name; b.typeId = typeId; b.exercises = exercises;
+      save();
+      markSaved();
+    }
+    function coachFallback(message) {
+      var text = message.toLowerCase();
+      var weekday = (new Date().getDay() + 6) % 7;
+      var today = todayFitnessDay();
+      var pain = /hurt|pain|injur|knee|ankle|sprain/.test(text);
+      var sore = /sore|tired|ache/.test(text);
+      var short = /20 min|short|only \d+|little time|no time/.test(text);
+      var rain = /rain|storm|weather/.test(text);
+      var rehearsal = /rehearsal|performance|show tonight|dance tonight/.test(text);
+      var rest = /rest day|need rest|take a rest/.test(text);
+      if (pain) {
+        return {
+          reply: "If something hurts, stop that move. Rest or switch to easy stretching, and see a doctor or trainer if it keeps up. I am not diagnosing this.",
+          proposal: { scope: "today", summary: "Make today easy while that area settles.", days: [{ weekday: weekday, name: "Easy recovery", typeId: "recover", exercises: starterExercisesForType("recover") }] },
+          fallback: true
+        };
+      }
+      if (rest || sore) {
+        return {
+          reply: sore ? "Soreness can happen after dance or legs. Keep today lighter and skip hard intervals." : "A rest day is useful between hard leg days.",
+          proposal: { scope: "today", summary: "Swap today to active recovery.", days: [{ weekday: weekday, name: "Active recovery", typeId: "recover", exercises: starterExercisesForType("recover") }] },
+          fallback: true
+        };
+      }
+      if (short) {
+        var shortList = starterExercisesForType(today.typeId === "rest" ? "flex" : today.typeId).slice(0, 4);
+        return {
+          reply: "A short session still counts. Keep the warm-up and the most useful moves.",
+          proposal: { scope: "today", summary: "Shorten today’s workout.", days: [{ weekday: weekday, name: "Short " + (today.name || "workout"), typeId: today.typeId || "flex", exercises: shortList }] },
+          fallback: true
+        };
+      }
+      if (rain) {
+        return {
+          reply: "If it is raining, keep the endurance work inside with dance or an incline walk if you have one.",
+          proposal: { scope: "today", summary: "Move outdoor cardio indoors.", days: [{ weekday: weekday, name: "Indoor dance or incline", typeId: "dance", exercises: starterExercisesForType("dance") }] },
+          fallback: true
+        };
+      }
+      if (rehearsal) {
+        return {
+          reply: "Rehearsal already counts as cardio. Keep today to a warm-up, a little core, and splits.",
+          proposal: { scope: "today", summary: "Let rehearsal be today’s cardio.", days: [{ weekday: weekday, name: "Dance day", typeId: "dance", exercises: starterExercisesForType("dance") }] },
+          fallback: true
+        };
+      }
+      return {
+        reply: "Today is " + (today.name || "your planned workout") + ". Ask about soreness, time, rain, rehearsal, or pain and I can suggest a change.",
+        proposal: null,
+        fallback: true
+      };
+    }
+    function coachPayload(message) {
+      return {
+        message: message,
+        fitness: {
+          types: state.fitness.types,
+          days: state.fitness.days,
+          todayPlan: state.fitness.todayPlan || null
+        },
+        log: (state.fitness.log || []).slice(-14),
+        goals: (state.visionGoals || []).map(function (goal) { return { title: goal.title, progress: goal.progress }; })
+      };
+    }
+    async function askCoach(message) {
+      if (!message) return;
+      ui.coachMessages.push({ role: "me", text: message });
+      ui.coachBusy = true;
+      ui.coachNote = "";
+      render();
+      var suggestion = null;
+      if (syncPassphrase()) {
+        try {
+          var result = await syncRequest("/v1/coach", {
+            method: "POST",
+            headers: syncHeaders(),
+            body: JSON.stringify(coachPayload(message))
+          });
+          if (result.response.ok && result.data && result.data.reply) suggestion = result.data;
+          else ui.coachNote = "Coach AI isn't set up yet, so this suggestion uses the built-in tips.";
+        } catch (err) {
+          ui.coachNote = "Coach AI isn't set up yet, so this suggestion uses the built-in tips.";
+        }
+      } else {
+        ui.coachNote = "Sync isn't set up yet, so this suggestion uses the built-in tips.";
+      }
+      if (!suggestion) suggestion = coachFallback(message);
+      if (suggestion.fallback && !ui.coachNote) ui.coachNote = "This suggestion uses the built-in tips.";
+      ui.coachMessages.push({ role: "coach", text: suggestion.reply });
+      ui.coachProposal = suggestion.proposal || null;
+      ui.coachBusy = false;
+      render();
+    }
+    function applyCoachProposal() {
+      var proposal = ui.coachProposal;
+      if (!proposal || !proposal.days) return;
+      ui.coachUndo = cloneJson(state.fitness);
+      proposal.days.forEach(function (day) {
+        var exercises = withExerciseIds("coach-" + day.weekday, (day.exercises || []).map(function (exercise) {
+          return { id: "", name: exercise.name, sets: exercise.sets || "", reps: exercise.reps || "", time: exercise.time || "", weight: "", notes: exercise.notes || "" };
+        }));
+        if (proposal.scope === "today" && Number(day.weekday) === ((new Date().getDay() + 6) % 7)) {
+          state.fitness.todayPlan = { date: todayISO(), weekday: day.weekday, name: day.name, typeId: day.typeId, exercises: exercises };
+        } else {
+          var target = fitnessDayByWeekday(day.weekday);
+          if (!target) return;
+          target.name = day.name;
+          target.typeId = day.typeId;
+          target.exercises = exercises;
+        }
+      });
+      ui.coachProposal = null;
+      save();
+      markSaved();
+      render();
+    }
+    function undoCoachProposal() {
+      if (!ui.coachUndo) return;
+      state.fitness = ui.coachUndo;
+      ui.coachUndo = null;
+      save();
+      markSaved();
+      render();
     }
     function scheduleAutoPush() {
       if (applyingSync || syncBusy || !syncPassphrase()) return;
@@ -3487,6 +3900,7 @@
     }
     async function autoSync(options) {
       options = options || {};
+      flushFitnessFields();
       if (!syncPassphrase() || syncBusy) return;
       if (ui.modal && ui.modal.type === "sync-conflict") return;
       syncBusy = true;
@@ -3717,7 +4131,25 @@
       }
     });
     window.addEventListener("hashchange", function () {
+      flushFitnessFields();
       parseHash();
+      render();
+    });
+    var dragFitDay = null;
+    document.addEventListener("dragstart", function (event) {
+      var dayBtn = event.target.closest(".fit-day");
+      if (!dayBtn) return;
+      dragFitDay = Number(dayBtn.getAttribute("data-day"));
+    });
+    document.addEventListener("dragover", function (event) {
+      if (event.target.closest(".fit-day")) event.preventDefault();
+    });
+    document.addEventListener("drop", function (event) {
+      var dayBtn = event.target.closest(".fit-day");
+      if (!dayBtn || dragFitDay == null) return;
+      event.preventDefault();
+      swapFitnessDays(dragFitDay, Number(dayBtn.getAttribute("data-day")));
+      dragFitDay = null;
       render();
     });
 

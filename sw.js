@@ -1,4 +1,4 @@
-const CACHE = "ava-2027-floral-v3";
+const CACHE = "ava-2027-floral-v4";
 const ASSETS = [
   "./",
   "./index.html",

@@ -23,8 +23,15 @@ Set these as Worker secrets. Do not commit values.
 | `SYNC_KEY` | Long passphrase Ava enters once per device in Settings. Compared in constant time. |
 | `NOTION_TOKEN` | Notion integration token used only by the Worker |
 | `NOTION_DATABASE_ID` | Notion database id for reading and adding tasks |
+| `GROQ_API_KEY` | Groq API key used only by the Worker for the Fitness coach |
 
-If `SYNC_KEY` or `DB` is missing, data endpoints return `Sync isn't set up yet.` If Notion secrets are missing, Notion endpoints return the same message.
+Optional Worker variable, not a secret:
+
+| Variable | Purpose |
+| --- | --- |
+| `GROQ_MODEL` | Groq model name. Defaults to `llama-3.3-70b-versatile`. |
+
+If `SYNC_KEY` or `DB` is missing, data endpoints return `Sync isn't set up yet.` If Notion secrets are missing, Notion endpoints return the same message. If `GROQ_API_KEY` is missing, `POST /v1/coach` returns `Coach AI isn't set up yet.` and the planner uses its built-in coach tips.
 
 ## HTTP
 
@@ -37,7 +44,8 @@ Browser CORS allows only `https://avarshah-del.github.io`. Server-to-server call
 - `POST /v1/inbox` — auth required, one item or `{ items: [...] }`
 - `GET /v1/inbox?since=` — auth required, unmerged inbox items
 - `POST /v1/inbox/ack` — auth required, `{ ids: [...] }`
-- `GET /v1/summary?days=7` — auth required, compact plan for bots; never includes journal entries
+- `GET /v1/summary?days=7` — auth required, compact plan for bots; includes today's priorities, today's events, open tasks sorted by due date and priority, and today's workout; never includes journal entries
+- `POST /v1/coach` — auth required, `{ message, fitness, log, goals }`. Sends only the Fitness plan, recent workout log, goals, and her message to Groq. Rate limited. Never send journal entries, names, or contact info.
 - `GET /v1/notion/tasks` — auth required
 - `POST /v1/notion/tasks` — auth required, `{ title, due? }`
 
