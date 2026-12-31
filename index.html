@@ -517,6 +517,17 @@
     .tag-yellow { background: var(--pill-yellow); }
     .tag-pink { background: var(--pill-pink); }
     .tag-slate { background: #EDE4F7; }
+    .source-tag { margin-left: 6px; background: #F8D7EA; color: var(--text); }
+    .bot-note {
+      margin: 0 0 16px;
+      padding: 14px 16px;
+      border-radius: 16px;
+      background: #F8EEFF;
+      border: 1px solid var(--line);
+    }
+    .bot-note h2 { font-size: 22px; margin-bottom: 6px; }
+    .bot-note ul { margin: 8px 0 0 18px; }
+    .bot-note li { margin: 4px 0; }
 
     .empty {
       border: 1px dashed #D8B4FE;
@@ -1065,6 +1076,11 @@
     };
     var timer = { remaining: 600, running: false, handle: null };
     var pomo = { remaining: 25 * 60, running: false, handle: null, mode: "focus" };
+    var SYNC_BASE_KEY = "ava-2027-sync-base";
+    var syncBusy = false;
+    var applyingSync = false;
+    var autoPushTimer = null;
+    var lastAutoPull = 0;
 
     function uid() {
       if (window.crypto && crypto.randomUUID) return crypto.randomUUID();
@@ -1188,11 +1204,12 @@
         pomodoroLog: [],
         fitness: starterFitness(),
         proteinIdeas: starterProteinIdeas(),
-        seededFitnessGoal: false
+        seededFitnessGoal: false,
+        botInboxRecent: []
       };
     }
     function starterExercise(name, sets, reps, time, notes) {
-      return { id: uid(), name: name, sets: sets || "", reps: reps || "", time: time || "", weight: "", notes: notes || "" };
+      return { id: "", name: name, sets: sets || "", reps: reps || "", time: time || "", weight: "", notes: notes || "" };
     }
     function starterProteinIdeas() {
       return [
@@ -1235,7 +1252,16 @@
         starterExercise("Calf raises", "3", "15", "", "Bodyweight or optional weights")
       ];
       function day(id, weekday, name, typeId, exercises) {
-        return { id: id, weekday: weekday, name: name, typeId: typeId, exercises: exercises };
+        return {
+          id: id,
+          weekday: weekday,
+          name: name,
+          typeId: typeId,
+          exercises: exercises.map(function (exercise, index) {
+            exercise.id = id + "-ex-" + index;
+            return exercise;
+          })
+        };
       }
       return {
         types: [
@@ -1285,6 +1311,7 @@
         state.proteinIdeas = starterProteinIdeas();
         changed = true;
       }
+      if (!Array.isArray(state.botInboxRecent)) state.botInboxRecent = [];
       if (!state.visionGoals.length && !state.seededFitnessGoal) {
         state.visionGoals.push({
           id: "goal-stronger-2027",
@@ -1329,6 +1356,7 @@
       } catch (err) {
         toast("Could not save. This browser may be blocking storage.");
       }
+      scheduleAutoPush();
     }
     function toast(message) {
       var el = document.getElementById("toast");
@@ -1343,6 +1371,19 @@
     function workspaceName(id) {
       var ws = workspaceById(id);
       return ws ? ws.name : "Unsorted";
+    }
+    function sourceTag(item) {
+      if (!item || !item.source) return "";
+      return ' <span class="tag source-tag">from ' + esc(item.source) + "</span>";
+    }
+    function renderBotInboxNote() {
+      var recent = Array.isArray(state.botInboxRecent) ? state.botInboxRecent : [];
+      if (!recent.length) return "";
+      return '<section class="bot-note"><div class="card-head"><h2>New from your bots</h2>' +
+        '<button type="button" class="btn-ghost btn-small" data-action="dismiss-bot-note">Dismiss</button></div>' +
+        "<ul>" + recent.map(function (item) {
+          return "<li>" + esc(item.title) + " · " + esc(item.type) + (item.source ? " · from " + esc(item.source) : "") + "</li>";
+        }).join("") + "</ul></section>";
     }
     function tagClass(text) {
       var str = String(text || "");
@@ -1490,7 +1531,7 @@
         ? state.todos.map(function (item) {
             return '<div class="item' + (item.done ? " done" : "") + '">' +
               '<input class="check" type="checkbox" data-action="toggle-todo" data-id="' + esc(item.id) + '"' + (item.done ? " checked" : "") + " />" +
-              '<span class="item-text">' + esc(item.text) + "</span>" +
+              '<span class="item-text">' + esc(item.text) + sourceTag(item) + "</span>" +
               '<button type="button" class="icon-btn" data-action="edit-todo" data-id="' + esc(item.id) + '" aria-label="Edit to-do">✎</button>' +
               '<button type="button" class="icon-btn" data-action="delete-todo" data-id="' + esc(item.id) + '" aria-label="Delete to-do">×</button>' +
               "</div>";
@@ -1502,7 +1543,7 @@
       }).join("") + "<th></th></tr>";
       var habitRows = state.habits.length
         ? state.habits.map(function (habit) {
-            return "<tr><td><div class='habit-name'><span>" + esc(habit.name) + "</span>" +
+            return "<tr><td><div class='habit-name'><span>" + esc(habit.name) + sourceTag(habit) + "</span>" +
               '<button type="button" class="icon-btn" data-action="edit-habit" data-id="' + esc(habit.id) + '" aria-label="Rename habit">✎</button>' +
               '<button type="button" class="icon-btn" data-action="delete-habit" data-id="' + esc(habit.id) + '" aria-label="Delete habit">×</button>' +
               "</div></td>" +
@@ -1538,6 +1579,7 @@
           "</div>" +
           (ui.aiNote ? '<p class="ai-note">' + esc(ui.aiNote) + "</p>" : '<p class="ai-note">Copies a prompt. Journal stays private.</p>') +
         "</section>" +
+        renderBotInboxNote() +
         '<div class="home-grid">' +
           renderTodayWorkoutCard() +
           '<section class="card span-2"><div class="card-head"><h2>Today’s priorities</h2><span class="muted small">' + esc(formatLong(ui.selectedDay)) + "</span></div>" +
@@ -1606,7 +1648,7 @@
       var rows = (day.exercises || []).map(function (exercise) {
         return '<div class="item' + (checks[exercise.id] ? " done" : "") + '">' +
           '<input class="check" type="checkbox" data-action="toggle-fit-check" data-id="' + esc(exercise.id) + '"' + (checks[exercise.id] ? " checked" : "") + " />" +
-          '<span class="item-text"><strong>' + esc(exercise.name) + "</strong><div class='small muted'>" + esc(exerciseDetail(exercise)) + "</div></span></div>";
+          '<span class="item-text"><strong>' + esc(exercise.name) + "</strong>" + sourceTag(exercise) + "<div class='small muted'>" + esc(exerciseDetail(exercise)) + "</div></span></div>";
       }).join("");
       return '<section class="card span-2"><div class="card-head"><h2>Today’s workout</h2>' +
         '<button type="button" class="btn-light btn-small" data-page="fitness">Open Fitness</button></div>' +
@@ -1643,7 +1685,7 @@
       var exercises = (selected.exercises || []).map(function (exercise, index) {
         return '<div class="fit-ex">' +
           '<span class="priority-num">' + (index + 1) + "</span>" +
-          '<div><strong>' + esc(exercise.name) + '</strong><div class="small muted">' + esc(exercise.notes || "") + "</div></div>" +
+          '<div><strong>' + esc(exercise.name) + "</strong>" + sourceTag(exercise) + '<div class="small muted">' + esc(exercise.notes || "") + "</div></div>" +
           '<div class="fit-meta">' +
             '<input type="text" data-action="fit-field" data-id="' + esc(exercise.id) + '" data-field="sets" value="' + esc(exercise.sets) + '" placeholder="Sets" aria-label="Sets" />' +
             '<input type="text" data-action="fit-field" data-id="' + esc(exercise.id) + '" data-field="reps" value="' + esc(exercise.reps) + '" placeholder="Reps" aria-label="Reps" />' +
@@ -1758,7 +1800,7 @@
     function renderVision() {
       var goals = state.visionGoals.length ? state.visionGoals.map(function (goal) {
         var progress = Math.max(0, Math.min(100, Number(goal.progress) || 0));
-        return '<div class="goal-row"><div class="grow"><strong>' + esc(goal.title) + "</strong>" +
+        return '<div class="goal-row"><div class="grow"><strong>' + esc(goal.title) + "</strong>" + sourceTag(goal) +
           '<div class="progress" aria-hidden="true"><span style="width:' + progress + '%"></span></div>' +
           '<div class="small muted">' + progress + "% · " + esc(goal.notes || "") + "</div></div>" +
           '<input type="number" min="0" max="100" value="' + progress + '" data-action="goal-progress" data-id="' + esc(goal.id) + '" style="width:72px" />' +
@@ -1824,8 +1866,8 @@
       if (start == null) return "";
       if (end == null || end <= start) end = start + 60;
       var top = (start / 60) * 44;
-      var height = Math.max(22, ((end - start) / 60) * 44 - 2);
-      return '<button type="button" class="event-block' + (event.kind === "personal" ? " personal" : "") + '" style="top:' + top + "px;height:" + height + 'px" data-action="edit-event" data-id="' + esc(event.id) + '"><strong>' + esc(event.title) + "</strong>" + esc(formatTime(event.start)) + (event.location ? " · " + esc(event.location) : "") + "</button>";
+      var height = Math.max(event.source ? 72 : 22, ((end - start) / 60) * 44 - 2);
+      return '<button type="button" class="event-block' + (event.kind === "personal" ? " personal" : "") + '" style="top:' + top + "px;height:" + height + 'px" data-action="edit-event" data-id="' + esc(event.id) + '"><strong>' + esc(event.title) + "</strong>" + esc(formatTime(event.start)) + (event.source ? " · from " + esc(event.source) : "") + (event.location ? " · " + esc(event.location) : "") + "</button>";
     }
     function renderCalendar() {
       var title = "";
@@ -1867,7 +1909,7 @@
       }).join("");
       var allday = '<div class="tl-time tl-allday">All day</div>' + days.map(function (day) {
         var chips = eventsOn(day).filter(function (event) { return !event.start; }).map(function (event) {
-          return '<button type="button" class="allday-chip" data-action="edit-event" data-id="' + esc(event.id) + '">' + esc(event.title) + "</button>";
+          return '<button type="button" class="allday-chip" data-action="edit-event" data-id="' + esc(event.id) + '">' + esc(event.title) + (event.source ? " · from " + esc(event.source) : "") + "</button>";
         }).join("");
         return '<div class="tl-allcell tl-allday">' + (chips || '<span class="muted small"> </span>') + "</div>";
       }).join("");
@@ -1891,7 +1933,7 @@
         var day = addDays(start, i);
         var inMonth = parseISODate(day).getMonth() === date.getMonth();
         var events = eventsOn(day).slice(0, 3).map(function (event) {
-          return '<button type="button" class="month-event" data-action="edit-event" data-id="' + esc(event.id) + '">' + esc(event.title) + "</button>";
+          return '<button type="button" class="month-event" data-action="edit-event" data-id="' + esc(event.id) + '">' + esc(event.title) + (event.source ? " · from " + esc(event.source) : "") + "</button>";
         }).join("");
         cells += '<div class="month-day' + (inMonth ? "" : " out") + (day === todayISO() ? " today" : "") + '">' +
           '<button type="button" class="icon-btn" style="width:auto;height:auto;padding:0" data-action="open-day" data-day="' + day + '"><span class="num">' + parseISODate(day).getDate() + "</span></button>" +
@@ -1934,7 +1976,7 @@
       function taskRow(task) {
         return '<div class="item task-row' + (task.done ? " done" : "") + '">' +
           '<input class="check" type="checkbox" data-action="toggle-task" data-id="' + esc(task.id) + '"' + (task.done ? " checked" : "") + " />" +
-          '<div class="item-text"><div>' + esc(task.name) + '</div><div class="task-meta">' +
+          '<div class="item-text"><div>' + esc(task.name) + sourceTag(task) + '</div><div class="task-meta">' +
             '<span class="tag ' + tagClass(workspaceName(task.workspaceId)) + '">' + esc(workspaceName(task.workspaceId)) + "</span>" +
             (task.dueDate ? '<span class="tag tag-slate">' + esc(formatShort(task.dueDate)) + "</span>" : "") +
           "</div></div>" +
@@ -2019,7 +2061,7 @@
       var cards = ideas.length
         ? '<div class="idea-grid">' + ideas.map(function (idea) {
             return '<article class="idea-card"><span class="tag ' + tagClass(idea.tag) + '">' + esc(idea.tag || "Untagged") + "</span>" +
-              "<h3>" + esc(idea.title) + "</h3><p class='muted'>" + esc(idea.notes || "No notes yet.") + "</p>" +
+              "<h3>" + esc(idea.title) + sourceTag(idea) + "</h3><p class='muted'>" + esc(idea.notes || "No notes yet.") + "</p>" +
               '<div class="row" style="margin-top:10px"><button type="button" class="btn-ghost btn-small" data-action="edit-idea" data-id="' + esc(idea.id) + '">Edit</button>' +
               '<button type="button" class="btn-danger btn-small" data-action="delete-idea" data-id="' + esc(idea.id) + '">Delete</button></div></article>';
           }).join("") + "</div>"
@@ -2227,7 +2269,8 @@
       if (!ui.modal) { root.innerHTML = ""; return; }
       var modal = ui.modal;
       if (modal.type === "sync-conflict") {
-        root.innerHTML = '<div class="modal-back" data-action="close-modal"><div class="modal" role="dialog" aria-modal="true"><h2>Sync conflict</h2><p>This device and the cloud copy both changed. Choose which copy to keep.</p><div class="modal-actions"><button type="button" class="btn-ghost" data-action="close-modal">Cancel</button><button type="button" class="btn-light" data-action="sync-keep-local">Keep this device</button><button type="button" class="btn" data-action="sync-keep-remote">Use cloud copy</button></div></div></div>';
+        var clashText = (modal.clashes || []).map(function (clash) { return clash.label; }).filter(Boolean).slice(0, 6).join(", ");
+        root.innerHTML = '<div class="modal-back" data-action="close-modal"><div class="modal" role="dialog" aria-modal="true"><h2>Same item changed twice</h2><p>Most of the planner merged. These items changed on this device and in the cloud: ' + esc(clashText || "a planner item") + '.</p><div class="modal-actions"><button type="button" class="btn-ghost" data-action="close-modal">Cancel</button><button type="button" class="btn-light" data-action="sync-keep-local">Keep this device</button><button type="button" class="btn" data-action="sync-keep-remote">Use cloud copy</button></div></div></div>';
         return;
       }
       var body = "";
@@ -2664,19 +2707,29 @@
       }
       if (action === "sync-push") { pushSync(); return; }
       if (action === "sync-pull") { pullSync(); return; }
+      if (action === "dismiss-bot-note") {
+        state.botInboxRecent = [];
+        save();
+        render();
+        return;
+      }
       if (action === "sync-keep-local") {
         var remoteRev = ui.modal && ui.modal.remote ? ui.modal.remote.revision : syncRevision();
+        var mergedLocal = ui.modal && ui.modal.merged ? ui.modal.merged : state;
         ui.modal = null;
+        state = mergedLocal;
         pushSync(remoteRev);
         return;
       }
       if (action === "sync-keep-remote") {
         var remote = ui.modal && ui.modal.remote;
+        var mergedRemote = ui.modal && ui.modal.mergedRemote ? ui.modal.mergedRemote : (remote && remote.data);
         ui.modal = null;
-        if (remote && remote.data) {
-          state = mergeState(defaultState(), remote.data);
+        if (mergedRemote) {
+          state = mergeState(defaultState(), mergedRemote);
           ensurePlannerSeeds();
-          setSyncRevision(remote.revision);
+          if (remote && remote.revision != null) setSyncRevision(remote.revision);
+          saveSyncBase(state);
           save();
         }
         render(); return;
@@ -3080,29 +3133,399 @@
       }
       return { response: response, data: data };
     }
+    function saveSyncBase(snapshot) {
+      try { localStorage.setItem(SYNC_BASE_KEY, JSON.stringify(snapshot || state)); } catch (err) {}
+    }
+    function loadSyncBase() {
+      try {
+        var raw = localStorage.getItem(SYNC_BASE_KEY);
+        return raw ? JSON.parse(raw) : null;
+      } catch (err) {
+        return null;
+      }
+    }
+    function cloneJson(value) {
+      return JSON.parse(JSON.stringify(value == null ? null : value));
+    }
+    function sameJson(a, b) {
+      return JSON.stringify(a == null ? null : a) === JSON.stringify(b == null ? null : b);
+    }
+    function indexById(list) {
+      var map = {};
+      (list || []).forEach(function (item) {
+        if (item && item.id) map[item.id] = item;
+      });
+      return map;
+    }
+    function itemLabel(item, fallback) {
+      if (!item) return fallback;
+      return item.title || item.name || item.text || fallback;
+    }
+    function mergeIdList(base, local, remote, clashes, kind) {
+      var baseMap = indexById(base);
+      var localMap = indexById(local);
+      var remoteMap = indexById(remote);
+      var ids = [];
+      function remember(list) {
+        (list || []).forEach(function (item) {
+          if (item && item.id && ids.indexOf(item.id) === -1) ids.push(item.id);
+        });
+      }
+      remember(local);
+      remember(remote);
+      remember(base);
+      var out = [];
+      ids.forEach(function (id) {
+        var b = baseMap[id];
+        var l = localMap[id];
+        var r = remoteMap[id];
+        if (l && r) {
+          if (sameJson(l, r) || (b && sameJson(r, b))) out.push(l);
+          else if (b && sameJson(l, b)) out.push(r);
+          else {
+            clashes.push({ id: id, label: itemLabel(l, kind), local: l, remote: r });
+            out.push(l);
+          }
+        } else if (l && !r) {
+          if (!b) out.push(l);
+          else if (sameJson(l, b)) return;
+          else {
+            clashes.push({ id: id, label: itemLabel(l, kind), local: l, remote: null });
+            out.push(l);
+          }
+        } else if (!l && r) {
+          if (!b) out.push(r);
+          else if (sameJson(r, b)) return;
+          else {
+            clashes.push({ id: id, label: itemLabel(r, kind), local: null, remote: r });
+            out.push(r);
+          }
+        }
+      });
+      return out;
+    }
+    function mergeMap(base, local, remote, clashes, kind) {
+      var keys = {};
+      [base, local, remote].forEach(function (map) {
+        Object.keys(map || {}).forEach(function (key) { keys[key] = true; });
+      });
+      var out = {};
+      Object.keys(keys).forEach(function (key) {
+        var b = base ? base[key] : undefined;
+        var l = local ? local[key] : undefined;
+        var r = remote ? remote[key] : undefined;
+        if (sameJson(l, r) || sameJson(r, b)) {
+          if (l !== undefined) out[key] = l;
+        } else if (sameJson(l, b)) {
+          if (r !== undefined) out[key] = r;
+        } else if (l === undefined && r !== undefined && b === undefined) {
+          out[key] = r;
+        } else if (r === undefined && l !== undefined && b === undefined) {
+          out[key] = l;
+        } else if (l === undefined && b !== undefined && sameJson(r, b)) {
+          return;
+        } else if (r === undefined && b !== undefined && sameJson(l, b)) {
+          return;
+        } else {
+          clashes.push({ id: key, label: kind + " " + key, local: l, remote: r });
+          if (l !== undefined) out[key] = l;
+          else if (r !== undefined) out[key] = r;
+        }
+      });
+      return out;
+    }
+    function mergeScalar(base, local, remote, clashes, label) {
+      if (sameJson(local, remote) || sameJson(remote, base)) return local;
+      if (sameJson(local, base)) return remote;
+      clashes.push({ id: label, label: label, local: local, remote: remote });
+      return local;
+    }
+    function mergePlannerStates(localState, remoteState, baseState) {
+      var local = mergeState(defaultState(), localState || {});
+      var remote = mergeState(defaultState(), remoteState || {});
+      var base = baseState ? mergeState(defaultState(), baseState) : null;
+      var clashes = [];
+      var merged = defaultState();
+      ["workspaces", "habits", "dailyItems", "todos", "tasks", "events", "posts", "shortcuts", "ideas", "links", "groceries", "docs", "visionGoals", "visionBoard", "pomodoroLog", "proteinIdeas", "botInboxRecent"].forEach(function (key) {
+        merged[key] = mergeIdList(base ? base[key] : [], local[key], remote[key], clashes, key);
+      });
+      ["priorities", "water", "dailyDone", "habitDone", "journal", "journalDays", "meals"].forEach(function (key) {
+        merged[key] = mergeMap(base ? base[key] : {}, local[key], remote[key], clashes, key);
+      });
+      merged.settings = {
+        name: mergeScalar(base && base.settings ? base.settings.name : null, local.settings.name, remote.settings.name, clashes, "name"),
+        quote: mergeScalar(base && base.settings ? base.settings.quote : null, local.settings.quote, remote.settings.quote, clashes, "motto")
+      };
+      merged.contentIdeas = mergeScalar(base ? base.contentIdeas : null, local.contentIdeas, remote.contentIdeas, clashes, "content ideas");
+      merged.pomodoro = mergeScalar(base ? base.pomodoro : null, local.pomodoro, remote.pomodoro, clashes, "study timer");
+      merged.seededFitnessGoal = local.seededFitnessGoal || remote.seededFitnessGoal;
+      merged.ideaTags = mergeScalar(base ? base.ideaTags : null, local.ideaTags, remote.ideaTags, clashes, "idea tags");
+      var localFit = local.fitness || starterFitness();
+      var remoteFit = remote.fitness || starterFitness();
+      var baseFit = base && base.fitness ? base.fitness : null;
+      merged.fitness = {
+        types: mergeIdList(baseFit ? baseFit.types : [], localFit.types, remoteFit.types, clashes, "workout type"),
+        days: mergeIdList(baseFit ? baseFit.days : [], localFit.days, remoteFit.days, clashes, "workout day"),
+        checks: mergeMap(baseFit ? baseFit.checks : {}, localFit.checks, remoteFit.checks, clashes, "workout checks"),
+        log: mergeIdList(baseFit ? baseFit.log : [], localFit.log, remoteFit.log, clashes, "workout log"),
+        bodyWeights: mergeIdList(baseFit ? baseFit.bodyWeights : [], localFit.bodyWeights, remoteFit.bodyWeights, clashes, "body weight"),
+        startWeight: mergeScalar(baseFit ? baseFit.startWeight : null, localFit.startWeight, remoteFit.startWeight, clashes, "start weight")
+      };
+      merged.version = 1;
+      return { state: merged, clashes: clashes };
+    }
+    function findInboxMatch(list, item) {
+      return (list || []).find(function (entry) {
+        if (item.externalId && entry.externalId === item.externalId && entry.source === item.source) return true;
+        return entry.inboxId && entry.inboxId === item.id;
+      });
+    }
+    function applyInboxItem(item) {
+      var date = item.date || todayISO();
+      if (item.type === "event") {
+        var event = findInboxMatch(state.events, item);
+        var payload = {
+          title: item.title,
+          date: date,
+          start: item.start || "",
+          end: item.end || "",
+          location: item.notes || "",
+          kind: "general",
+          source: item.source,
+          externalId: item.externalId || "",
+          inboxId: item.id
+        };
+        if (event) Object.assign(event, payload);
+        else state.events.push(Object.assign({ id: uid() }, payload));
+        return;
+      }
+      if (item.type === "task") {
+        var task = findInboxMatch(state.tasks, item);
+        var taskPayload = {
+          name: item.title,
+          workspaceId: task ? task.workspaceId : "",
+          dueDate: item.date || "",
+          done: task ? !!task.done : false,
+          notes: item.notes || "",
+          source: item.source,
+          externalId: item.externalId || "",
+          inboxId: item.id
+        };
+        if (task) Object.assign(task, taskPayload);
+        else state.tasks.push(Object.assign({ id: uid() }, taskPayload));
+        return;
+      }
+      if (item.type === "goal") {
+        var goal = findInboxMatch(state.visionGoals, item);
+        var goalPayload = {
+          title: item.title,
+          notes: item.notes || "",
+          progress: goal ? goal.progress : 0,
+          source: item.source,
+          externalId: item.externalId || "",
+          inboxId: item.id
+        };
+        if (goal) Object.assign(goal, goalPayload);
+        else state.visionGoals.push(Object.assign({ id: uid() }, goalPayload));
+        return;
+      }
+      if (item.type === "note") {
+        var idea = findInboxMatch(state.ideas, item);
+        var ideaPayload = {
+          title: item.title,
+          tag: "Notes",
+          notes: item.notes || "",
+          source: item.source,
+          externalId: item.externalId || "",
+          inboxId: item.id
+        };
+        if (idea) Object.assign(idea, ideaPayload);
+        else state.ideas.push(Object.assign({ id: uid() }, ideaPayload));
+        return;
+      }
+      if (item.type === "habit") {
+        var habit = findInboxMatch(state.habits, item) || state.habits.find(function (entry) { return entry.name === item.title; });
+        if (habit) {
+          habit.name = item.title;
+          habit.source = item.source;
+          habit.externalId = item.externalId || "";
+          habit.inboxId = item.id;
+        } else {
+          state.habits.push({ id: uid(), name: item.title, source: item.source, externalId: item.externalId || "", inboxId: item.id });
+        }
+        return;
+      }
+      if (item.type === "workout") {
+        var weekday = (parseISODate(date).getDay() + 6) % 7;
+        var day = fitnessDayByWeekday(weekday);
+        if (!day) return;
+        if (!day.exercises) day.exercises = [];
+        var exercise = findInboxMatch(day.exercises, item);
+        var exercisePayload = {
+          name: item.title,
+          sets: "",
+          reps: "",
+          time: item.start && item.end ? item.start + "–" + item.end : (item.start || ""),
+          weight: "",
+          notes: item.notes || "",
+          source: item.source,
+          externalId: item.externalId || "",
+          inboxId: item.id
+        };
+        if (exercise) Object.assign(exercise, exercisePayload);
+        else day.exercises.push(Object.assign({ id: uid() }, exercisePayload));
+      }
+    }
+    function rememberBotItems(items) {
+      if (!Array.isArray(state.botInboxRecent)) state.botInboxRecent = [];
+      items.forEach(function (item) {
+        state.botInboxRecent = state.botInboxRecent.filter(function (entry) { return entry.id !== item.id; });
+        state.botInboxRecent.unshift({
+          id: item.id,
+          type: item.type,
+          title: item.title,
+          source: item.source
+        });
+      });
+      state.botInboxRecent = state.botInboxRecent.slice(0, 12);
+    }
+    function scheduleAutoPush() {
+      if (applyingSync || syncBusy || !syncPassphrase()) return;
+      clearTimeout(autoPushTimer);
+      autoPushTimer = setTimeout(function () {
+        autoSync({ quiet: true });
+      }, 3000);
+    }
+    function showClashModal(merged, remotePayload, clashes) {
+      var remoteWins = cloneJson(merged);
+      clashes.forEach(function (clash) {
+        if (!clash.remote) return;
+      });
+      ui.modal = {
+        type: "sync-conflict",
+        title: "Same item changed twice",
+        remote: remotePayload,
+        clashes: clashes,
+        merged: merged,
+        mergedRemote: applyRemoteClashes(merged, clashes)
+      };
+      ui.syncNote = "The same item changed on this device and in the cloud.";
+    }
+    function applyRemoteClashes(merged, clashes) {
+      var next = cloneJson(merged);
+      clashes.forEach(function (clash) {
+        if (!clash.remote || !clash.id) return;
+        ["events", "tasks", "todos", "habits", "visionGoals", "ideas", "workspaces", "dailyItems"].forEach(function (key) {
+          var list = next[key] || [];
+          var index = list.findIndex(function (item) { return item && item.id === clash.id; });
+          if (index !== -1) list[index] = clash.remote;
+        });
+      });
+      return next;
+    }
+    async function pushPlanner(forceRevision) {
+      var result = await syncRequest("/v1/planner", {
+        method: "PUT",
+        headers: syncHeaders(),
+        body: JSON.stringify({ baseRevision: forceRevision == null ? syncRevision() : forceRevision, data: state })
+      });
+      return result;
+    }
+    async function mergeRemotePlanner(remotePayload) {
+      if (!remotePayload || !remotePayload.data) return { clashes: [] };
+      var merged = mergePlannerStates(state, remotePayload.data, loadSyncBase());
+      if (merged.clashes.length) {
+        showClashModal(merged.state, remotePayload, merged.clashes);
+        applyingSync = true;
+        state = merged.state;
+        ensurePlannerSeeds();
+        save();
+        applyingSync = false;
+        return merged;
+      }
+      applyingSync = true;
+      state = merged.state;
+      ensurePlannerSeeds();
+      setSyncRevision(remotePayload.revision || 0);
+      save();
+      applyingSync = false;
+      return merged;
+    }
+    async function pullInboxItems() {
+      var result = await syncRequest("/v1/inbox", { method: "GET", headers: syncHeaders() });
+      if (!result.response.ok) return [];
+      var items = result.data.items || [];
+      if (!items.length) return [];
+      applyingSync = true;
+      items.forEach(applyInboxItem);
+      rememberBotItems(items);
+      save();
+      applyingSync = false;
+      var ack = await syncRequest("/v1/inbox/ack", {
+        method: "POST",
+        headers: syncHeaders(),
+        body: JSON.stringify({ ids: items.map(function (item) { return item.id; }) })
+      });
+      if (!ack.response.ok) return items;
+      return items;
+    }
+    async function pushMergedPlanner() {
+      var result = await pushPlanner();
+      if (result.response.status === 409) {
+        var merged = await mergeRemotePlanner(result.data);
+        if (merged.clashes && merged.clashes.length) return false;
+        result = await pushPlanner(result.data.revision);
+      }
+      if (!result.response.ok) {
+        ui.syncNote = (result.data && result.data.error) || "Sync isn't set up yet.";
+        return false;
+      }
+      setSyncRevision(result.data.revision);
+      saveSyncBase(state);
+      ui.syncNote = "This device is synced.";
+      return true;
+    }
+    async function autoSync(options) {
+      options = options || {};
+      if (!syncPassphrase() || syncBusy) return;
+      if (ui.modal && ui.modal.type === "sync-conflict") return;
+      syncBusy = true;
+      lastAutoPull = Date.now();
+      try {
+        var remote = await syncRequest("/v1/planner", { method: "GET", headers: syncHeaders() });
+        if (remote.response.ok && remote.data && remote.data.data) {
+          var merged = await mergeRemotePlanner(remote.data);
+          if (merged.clashes && merged.clashes.length) {
+            if (!options.quiet) render();
+            else render();
+            return;
+          }
+        }
+        var incoming = await pullInboxItems();
+        var pushed = await pushMergedPlanner();
+        if (incoming.length && options.quiet) toast("New from your bots");
+        else if (pushed && !options.quiet) toast("Synced");
+        if (!options.quiet) ui.syncNote = pushed ? "This device is synced." : ui.syncNote;
+      } catch (err) {}
+      syncBusy = false;
+      render();
+    }
     async function pushSync(forceRevision) {
       ui.syncNote = "Sending this device…";
       render();
       try {
-        var result = await syncRequest("/v1/planner", {
-          method: "PUT",
-          headers: syncHeaders(),
-          body: JSON.stringify({ baseRevision: forceRevision == null ? syncRevision() : forceRevision, data: state })
-        });
-        if (result.response.status === 409) {
-          ui.modal = { type: "sync-conflict", title: "Sync conflict", remote: result.data };
-          ui.syncNote = "This device and the cloud copy both changed.";
-          render();
+        if (forceRevision != null) {
+          var forced = await pushPlanner(forceRevision);
+          if (forced.response.ok) {
+            setSyncRevision(forced.data.revision);
+            saveSyncBase(state);
+            ui.syncNote = "This device is synced.";
+            toast("Synced");
+          } else ui.syncNote = forced.data.error || "Sync isn't set up yet.";
+        } else {
+          await autoSync({ quiet: false });
           return;
         }
-        if (!result.response.ok) {
-          ui.syncNote = result.data.error || "Sync isn't set up yet.";
-          render();
-          return;
-        }
-        setSyncRevision(result.data.revision);
-        ui.syncNote = "This device is synced.";
-        toast("Synced");
       } catch (err) {}
       render();
     }
@@ -3110,23 +3533,8 @@
       ui.syncNote = "Getting the cloud copy…";
       render();
       try {
-        var result = await syncRequest("/v1/planner", { method: "GET", headers: syncHeaders() });
-        if (!result.response.ok) {
-          ui.syncNote = result.data.error || "Sync isn't set up yet.";
-          render();
-          return;
-        }
-        if (!result.data.data) {
-          ui.syncNote = "The cloud copy is empty. Send this device first.";
-          render();
-          return;
-        }
-        state = mergeState(defaultState(), result.data.data);
-        ensurePlannerSeeds();
-        setSyncRevision(result.data.revision);
-        save();
-        ui.syncNote = "Cloud copy loaded on this device.";
-        toast("Cloud copy loaded");
+        await autoSync({ quiet: false });
+        if (!ui.syncNote || ui.syncNote === "Getting the cloud copy…") ui.syncNote = "Cloud copy merged on this device.";
       } catch (err) {}
       render();
     }
@@ -3318,6 +3726,15 @@
     pomo.remaining = pomoLength("focus");
     setupPwa();
     render();
+    if (syncPassphrase()) autoSync({ quiet: true });
+    document.addEventListener("visibilitychange", function () {
+      if (document.visibilityState === "visible" && syncPassphrase() && Date.now() - lastAutoPull > 8000) {
+        autoSync({ quiet: true });
+      }
+    });
+    window.addEventListener("focus", function () {
+      if (syncPassphrase() && Date.now() - lastAutoPull > 8000) autoSync({ quiet: true });
+    });
   })();
   </script>
 </body>

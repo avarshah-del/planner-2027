@@ -10,9 +10,9 @@ Expected URL after deploy: `https://planner-2027-api.avarshah.workers.dev`
 
 | Binding | Type | Purpose |
 | --- | --- | --- |
-| `DB` | D1 database | Stores the single-owner planner snapshot |
+| `DB` | D1 database | Stores the single-owner planner snapshot and the bot inbox |
 
-Apply `schema.sql` to that D1 database before the first sync.
+Apply `schema.sql` to that D1 database before the first sync. The inbox table uses `CREATE TABLE IF NOT EXISTS`, so re-applying the file is safe. The Worker also creates the inbox table on first inbox or summary request if it is missing.
 
 ## Secrets
 
@@ -28,18 +28,22 @@ If `SYNC_KEY` or `DB` is missing, data endpoints return `Sync isn't set up yet.`
 
 ## HTTP
 
-CORS allows only `https://avarshah-del.github.io`.
+Browser CORS allows only `https://avarshah-del.github.io`. Server-to-server calls with no `Origin` header still work when they send the bearer key.
 
 - `GET /health` — public, no planner data
 - `GET /v1/status` — auth required
 - `GET /v1/planner` — auth required
 - `PUT /v1/planner` — auth required, `{ baseRevision, data }`
+- `POST /v1/inbox` — auth required, one item or `{ items: [...] }`
+- `GET /v1/inbox?since=` — auth required, unmerged inbox items
+- `POST /v1/inbox/ack` — auth required, `{ ids: [...] }`
+- `GET /v1/summary?days=7` — auth required, compact plan for bots; never includes journal entries
 - `GET /v1/notion/tasks` — auth required
 - `POST /v1/notion/tasks` — auth required, `{ title, due? }`
 
-Send the passphrase as `Authorization: Bearer <passphrase>`.
+Send the passphrase as `Authorization: Bearer <passphrase>`. Assistant examples live in `BOTS.md`.
 
-Conflict handling: if `baseRevision` does not match the stored revision, the Worker returns `409` with the current cloud copy. The app then lets Ava keep this device, use the cloud copy, or cancel.
+Conflict handling: if `baseRevision` does not match the stored revision, the Worker returns `409` with the current cloud copy. The planner merges per item when it can, and asks only when the same item changed on both sides.
 
 Request bodies are limited to 750 KB.
 
