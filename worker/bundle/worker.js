@@ -7,7 +7,14 @@ const MAX_EXTERNAL_ID = 80;
 const MAX_INBOX_BATCH = 25;
 const MAX_ACK_IDS = 100;
 const MAX_PENDING_INBOX = 500;
-const INBOX_TYPES = ["event", "task", "goal", "note", "workout", "habit"];
+const INBOX_TYPES = ["event", "task", "goal", "note", "workout", "habit", "priority"];
+const TASK_PRIORITIES = ["high", "medium", "low"];
+const TASK_CATEGORIES = ["school", "internships", "college apps", "pillar", "personal"];
+const TASK_STATUSES = ["open", "done"];
+const DEFAULT_GROQ_MODEL = "llama-3.3-70b-versatile";
+const COACH_WINDOW_MS = 10 * 60 * 1000;
+const COACH_MAX_REQUESTS = 12;
+const MAX_COACH_MESSAGE = 500;
 const NOTION_VERSION = "2022-06-28";
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const TIME_RE = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -109,8 +116,23 @@ export default {
         return corsResponse(origin, json({ revision: nextRevision, updatedAt }, 200, origin));
       }
 
-      if (url.pathname === "/v1/inbox" || url.pathname === "/v1/inbox/ack" || url.pathname === "/v1/summary") {
+      if (url.pathname === "/v1/inbox" || url.pathname === "/v1/inbox/ack" || url.pathname === "/v1/summary" || url.pathname === "/v1/coach") {
         await ensureInboxTable(env);
+      }
+
+      if (request.method === "POST" && url.pathname === "/v1/coach") {
+        const limited = await coachRateLimited(env);
+        if (limited) return corsResponse(origin, json({ error: "Coach is resting for a bit. Try again soon." }, 429, origin));
+        const body = await readJson(request);
+        if (body.error) return corsResponse(origin, json({ error: body.error }, body.status, origin));
+        const coachInput = parseCoachRequest(body.value);
+        if (coachInput.error) return corsResponse(origin, json({ error: coachInput.error }, 400, origin));
+        if (!env.GROQ_API_KEY) {
+          return corsResponse(origin, json({ error: "Coach AI isn't set up yet.", fallback: true }, 503, origin));
+        }
+        const suggestion = await askGroq(env, coachInput);
+        if (suggestion.error) return corsResponse(origin, json({ error: suggestion.error, fallback: true }, suggestion.status || 502, origin));
+        return corsResponse(origin, json(suggestion.value, 200, origin));
       }
 
       if (request.method === "POST" && url.pathname === "/v1/inbox") {
@@ -203,7 +225,8 @@ export default {
 
 function isDataPath(pathname) {
   return pathname === "/v1/status" || pathname === "/v1/planner" || pathname === "/v1/notion/tasks"
-    || pathname === "/v1/inbox" || pathname === "/v1/inbox/ack" || pathname === "/v1/summary";
+    || pathname === "/v1/inbox" || pathname === "/v1/inbox/ack" || pathname === "/v1/summary"
+    || pathname === "/v1/coach";
 }
 
 async function ensureInboxTable(env) {
@@ -217,10 +240,17 @@ async function ensureInboxTable(env) {
     notes TEXT,
     source TEXT NOT NULL,
     external_id TEXT,
+    priority TEXT,
+    category TEXT,
+    status TEXT,
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     merged_at TEXT
   )`).run();
+  await addInboxColumn(env, "priority");
+  await addInboxColumn(env, "category");
+  await addInboxColumn(env, "status");
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS coach_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, created_at INTEGER NOT NULL)").run();
   await env.DB.prepare(`CREATE UNIQUE INDEX IF NOT EXISTS inbox_source_external
     ON inbox_items (source, external_id)
     WHERE external_id IS NOT NULL AND external_id != ''`).run();
@@ -261,6 +291,12 @@ function parseInboxItem(raw) {
   if (notes.length > MAX_NOTES) return { error: "notes is too long." };
   const externalId = raw.externalId == null || raw.externalId === "" ? "" : String(raw.externalId).trim();
   if (externalId.length > MAX_EXTERNAL_ID) return { error: "externalId is too long." };
+  const priority = optionalChoice(raw.priority, TASK_PRIORITIES, "priority");
+  if (priority.error) return priority;
+  const category = optionalCategory(raw.category);
+  if (category.error) return category;
+  const status = optionalChoice(raw.status, TASK_STATUSES, "status");
+  if (status.error) return status;
   return {
     item: {
       type,
@@ -270,9 +306,32 @@ function parseInboxItem(raw) {
       end: end.value,
       notes,
       source,
-      externalId
+      externalId,
+      priority: priority.value,
+      category: category.value,
+      status: status.value
     }
   };
+}
+
+function optionalChoice(value, allowed, label) {
+  if (value == null || value === "") return { value: "" };
+  const choice = String(value).trim().toLowerCase();
+  if (!allowed.includes(choice)) return { error: label + " must be " + allowed.join(", ") + "." };
+  return { value: choice };
+}
+
+function optionalCategory(value) {
+  if (value == null || value === "") return { value: "" };
+  const category = String(value).trim().toLowerCase();
+  if (!TASK_CATEGORIES.includes(category)) return { error: "category must be school, internships, college apps, Pillar, or personal." };
+  return { value: category === "pillar" ? "Pillar" : category };
+}
+
+async function addInboxColumn(env, column) {
+  try {
+    await env.DB.prepare("ALTER TABLE inbox_items ADD COLUMN " + column + " TEXT").run();
+  } catch (err) {}
 }
 
 function optionalDate(value) {
@@ -300,8 +359,8 @@ async function upsertInboxItem(env, item) {
     const existing = await env.DB.prepare("SELECT id, created_at FROM inbox_items WHERE source = ? AND external_id = ?").bind(item.source, item.externalId).first();
     if (existing) {
       await env.DB.prepare(
-        "UPDATE inbox_items SET type = ?, title = ?, date = ?, start_time = ?, end_time = ?, notes = ?, updated_at = ?, merged_at = NULL WHERE id = ?"
-      ).bind(item.type, item.title, item.date || null, item.start || null, item.end || null, item.notes || null, now, existing.id).run();
+        "UPDATE inbox_items SET type = ?, title = ?, date = ?, start_time = ?, end_time = ?, notes = ?, priority = ?, category = ?, status = ?, updated_at = ?, merged_at = NULL WHERE id = ?"
+      ).bind(item.type, item.title, item.date || null, item.start || null, item.end || null, item.notes || null, item.priority || null, item.category || null, item.status || null, now, existing.id).run();
       return publicInboxItem({
         id: existing.id,
         type: item.type,
@@ -312,6 +371,9 @@ async function upsertInboxItem(env, item) {
         notes: item.notes,
         source: item.source,
         external_id: item.externalId,
+        priority: item.priority,
+        category: item.category,
+        status: item.status,
         created_at: existing.created_at,
         updated_at: now,
         merged_at: null
@@ -320,8 +382,8 @@ async function upsertInboxItem(env, item) {
   }
   const id = crypto.randomUUID();
   await env.DB.prepare(
-    "INSERT INTO inbox_items (id, type, title, date, start_time, end_time, notes, source, external_id, created_at, updated_at, merged_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)"
-  ).bind(id, item.type, item.title, item.date || null, item.start || null, item.end || null, item.notes || null, item.source, item.externalId || null, now, now).run();
+    "INSERT INTO inbox_items (id, type, title, date, start_time, end_time, notes, source, external_id, priority, category, status, created_at, updated_at, merged_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)"
+  ).bind(id, item.type, item.title, item.date || null, item.start || null, item.end || null, item.notes || null, item.source, item.externalId || null, item.priority || null, item.category || null, item.status || null, now, now).run();
   return publicInboxItem({
     id,
     type: item.type,
@@ -332,6 +394,9 @@ async function upsertInboxItem(env, item) {
     notes: item.notes,
     source: item.source,
     external_id: item.externalId,
+    priority: item.priority,
+    category: item.category,
+    status: item.status,
     created_at: now,
     updated_at: now,
     merged_at: null
@@ -349,6 +414,9 @@ function publicInboxItem(row) {
     notes: row.notes || "",
     source: row.source,
     externalId: row.external_id || "",
+    priority: row.priority || "",
+    category: row.category || "",
+    status: row.status || "",
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     mergedAt: row.merged_at || null
@@ -393,14 +461,42 @@ function buildSummary(data, days) {
       location: event.location || "",
       source: event.source || ""
     }));
+  const priorityRank = { high: 0, medium: 1, low: 2 };
   const openTasks = tasks
     .filter((task) => task && !task.done)
+    .slice()
+    .sort((a, b) => {
+      const due = String(a.dueDate || "9999-99-99").localeCompare(String(b.dueDate || "9999-99-99"));
+      if (due) return due;
+      return (priorityRank[a.priority] ?? 3) - (priorityRank[b.priority] ?? 3);
+    })
     .slice(0, 40)
     .map((task) => ({
       id: task.id || "",
       title: task.name || task.title || "",
       dueDate: task.dueDate || "",
+      priority: task.priority || "",
+      category: task.category || "",
       source: task.source || ""
+    }));
+  const todayPriorities = ((data.priorities && data.priorities[today]) || []).slice(0, 3).map((item) => ({
+    id: item.id || "",
+    title: item.text || item.title || "",
+    done: Boolean(item.done),
+    source: item.source || ""
+  }));
+  const todayEvents = events
+    .filter((event) => event && event.date === today)
+    .sort((a, b) => String(a.start || "").localeCompare(String(b.start || "")))
+    .slice(0, 20)
+    .map((event) => ({
+      id: event.id || "",
+      title: event.title || "",
+      date: event.date || "",
+      start: event.start || "",
+      end: event.end || "",
+      location: event.location || "",
+      source: event.source || ""
     }));
   const openTodos = todos
     .filter((todo) => todo && !todo.done)
@@ -422,6 +518,8 @@ function buildSummary(data, days) {
     from: today,
     to: until,
     events: upcomingEvents,
+    todayEvents,
+    todayPriorities,
     openTasks,
     openTodos,
     goals: goalList,
@@ -430,9 +528,12 @@ function buildSummary(data, days) {
 }
 
 function summarizeWorkout(fitness, today) {
-  if (!fitness || !Array.isArray(fitness.days) || !fitness.days.length) return null;
+  if (!fitness) return null;
+  const override = fitness.todayPlan && fitness.todayPlan.date === today ? fitness.todayPlan : null;
+  const days = Array.isArray(fitness.days) ? fitness.days : [];
+  if (!override && !days.length) return null;
   const weekday = weekdayMonday0(today);
-  const day = fitness.days.find((item) => Number(item.weekday) === weekday) || fitness.days[0];
+  const day = override || days.find((item) => Number(item.weekday) === weekday) || days[0];
   if (!day) return null;
   const types = Array.isArray(fitness.types) ? fitness.types : [];
   const type = types.find((item) => item.id === day.typeId);
@@ -605,4 +706,134 @@ async function addNotionTask(env, title, due) {
     }
   });
   return { id: page.id, title, due: due || "", url: page.url || "" };
+}
+
+async function coachRateLimited(env) {
+  const now = Date.now();
+  await env.DB.prepare("DELETE FROM coach_requests WHERE created_at < ?").bind(now - COACH_WINDOW_MS).run();
+  const row = await env.DB.prepare("SELECT COUNT(*) AS count FROM coach_requests").first();
+  if (row && row.count >= COACH_MAX_REQUESTS) return true;
+  await env.DB.prepare("INSERT INTO coach_requests (created_at) VALUES (?)").bind(now).run();
+  return false;
+}
+
+function parseCoachRequest(value) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return { error: "Coach request must be an object." };
+  const message = String(value.message || "").trim();
+  if (!message) return { error: "message is required." };
+  if (message.length > MAX_COACH_MESSAGE) return { error: "message is too long." };
+  const fitness = value.fitness && typeof value.fitness === "object" ? value.fitness : null;
+  if (!fitness) return { error: "fitness plan is required." };
+  const log = Array.isArray(value.log) ? value.log.slice(-14) : [];
+  const goals = Array.isArray(value.goals) ? value.goals.slice(0, 8) : [];
+  return {
+    message,
+    fitness: sanitizeFitness(fitness),
+    log: log.map((entry) => ({
+      date: String(entry && entry.date || "").slice(0, 10),
+      dayName: String(entry && entry.dayName || "").slice(0, 40),
+      completed: Boolean(entry && entry.completed)
+    })),
+    goals: goals.map((goal) => ({
+      title: String(goal && goal.title || "").slice(0, 120),
+      progress: Number(goal && goal.progress) || 0
+    }))
+  };
+}
+
+function sanitizeFitness(fitness) {
+  const types = Array.isArray(fitness.types) ? fitness.types.slice(0, 20).map((type) => ({
+    id: String(type && type.id || "").slice(0, 40),
+    name: String(type && type.name || "").slice(0, 40)
+  })) : [];
+  const days = Array.isArray(fitness.days) ? fitness.days.slice(0, 7).map((day) => ({
+    weekday: Number(day && day.weekday),
+    name: String(day && day.name || "").slice(0, 40),
+    typeId: String(day && day.typeId || "").slice(0, 40),
+    exercises: Array.isArray(day && day.exercises) ? day.exercises.slice(0, 24).map((exercise) => ({
+      name: String(exercise && exercise.name || "").slice(0, 60),
+      sets: String(exercise && exercise.sets || "").slice(0, 12),
+      reps: String(exercise && exercise.reps || "").slice(0, 12),
+      time: String(exercise && exercise.time || "").slice(0, 20),
+      weight: String(exercise && exercise.weight || "").slice(0, 12)
+    })) : []
+  })) : [];
+  const todayPlan = fitness.todayPlan && typeof fitness.todayPlan === "object" ? {
+    date: String(fitness.todayPlan.date || "").slice(0, 10),
+    name: String(fitness.todayPlan.name || "").slice(0, 40),
+    typeId: String(fitness.todayPlan.typeId || "").slice(0, 40)
+  } : null;
+  return { types, days, todayPlan };
+}
+
+async function askGroq(env, input) {
+  const model = env.GROQ_MODEL || DEFAULT_GROQ_MODEL;
+  const endpoint = env.GROQ_API_URL || "https://api.groq.com/openai/v1/chat/completions";
+  const response = await fetch(endpoint, {
+    method: "POST",
+    headers: {
+      Authorization: "Bearer " + env.GROQ_API_KEY,
+      "Content-Type": "application/json"
+    },
+    body: JSON.stringify({
+      model,
+      temperature: 0.2,
+      response_format: { type: "json_object" },
+      messages: [
+        {
+          role: "system",
+          content: "You are a careful fitness coach for a teen dancer. Goals: get stronger, gain about 3 lb of muscle especially legs and abs, endurance only through dance, outdoor runs, or incline walks with sprints, and keep flexibility and splits. No calorie counting, no diet rules, no medical diagnosis. If she mentions pain or injury, suggest rest or easier options and seeing a doctor or trainer if it keeps up. Reply with JSON only: {\"reply\":\"short friendly answer\",\"proposal\":null or {\"scope\":\"today\"|\"week\",\"summary\":\"what changes\",\"days\":[{\"weekday\":0-6,\"name\":\"...\",\"typeId\":\"strength|core|upper|dance|run|incline|flex|recover|rest or custom\",\"exercises\":[{\"name\":\"...\",\"sets\":\"\",\"reps\":\"\",\"time\":\"\",\"notes\":\"\"}]}]}}. Use proposal only when the plan should change. weekday 0 is Monday."
+        },
+        {
+          role: "user",
+          content: JSON.stringify({
+            message: input.message,
+            fitness: input.fitness,
+            recentLog: input.log,
+            goals: input.goals
+          })
+        }
+      ]
+    })
+  });
+  if (!response.ok) return { error: "Coach AI could not answer.", status: 502 };
+  const data = await response.json();
+  const text = data && data.choices && data.choices[0] && data.choices[0].message ? data.choices[0].message.content : "";
+  let parsed;
+  try { parsed = JSON.parse(text); } catch (err) { return { error: "Coach AI returned an unreadable plan.", status: 502 }; }
+  const checked = validateCoachSuggestion(parsed);
+  if (checked.error) return { error: checked.error, status: 502 };
+  return { value: checked.value };
+}
+
+function validateCoachSuggestion(parsed) {
+  if (!parsed || typeof parsed !== "object") return { error: "Coach AI returned an unreadable plan." };
+  const reply = String(parsed.reply || "").trim().slice(0, 600);
+  if (!reply) return { error: "Coach AI returned an empty answer." };
+  if (parsed.proposal == null) return { value: { reply, proposal: null } };
+  const proposal = parsed.proposal;
+  if (typeof proposal !== "object") return { error: "Coach proposal was not valid." };
+  const scope = proposal.scope === "week" ? "week" : "today";
+  const summary = String(proposal.summary || "").trim().slice(0, 240);
+  const days = Array.isArray(proposal.days) ? proposal.days.slice(0, 7) : [];
+  if (!days.length) return { error: "Coach proposal had no day changes." };
+  const cleanDays = [];
+  for (const day of days) {
+    const weekday = Number(day && day.weekday);
+    if (!Number.isInteger(weekday) || weekday < 0 || weekday > 6) return { error: "Coach proposal used an invalid day." };
+    const exercises = Array.isArray(day.exercises) ? day.exercises.slice(0, 20).map((exercise) => ({
+      name: String(exercise && exercise.name || "").trim().slice(0, 60),
+      sets: String(exercise && exercise.sets || "").slice(0, 12),
+      reps: String(exercise && exercise.reps || "").slice(0, 12),
+      time: String(exercise && exercise.time || "").slice(0, 20),
+      notes: String(exercise && exercise.notes || "").slice(0, 80)
+    })).filter((exercise) => exercise.name) : [];
+    cleanDays.push({
+      weekday,
+      name: String(day.name || "").trim().slice(0, 40) || "Workout",
+      typeId: String(day.typeId || "").trim().slice(0, 40) || "rest",
+      exercises
+    });
+  }
+  return { value: { reply, proposal: { scope, summary, days: cleanDays } } };
 }

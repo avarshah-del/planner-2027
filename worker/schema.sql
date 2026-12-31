@@ -15,9 +15,17 @@ CREATE TABLE IF NOT EXISTS inbox_items (
   notes TEXT,
   source TEXT NOT NULL,
   external_id TEXT,
+  priority TEXT,
+  category TEXT,
+  status TEXT,
   created_at TEXT NOT NULL,
   updated_at TEXT NOT NULL,
   merged_at TEXT
+);
+
+CREATE TABLE IF NOT EXISTS coach_requests (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  created_at INTEGER NOT NULL
 );
 
 CREATE UNIQUE INDEX IF NOT EXISTS inbox_source_external
