@@ -1,11 +1,17 @@
-const CACHE = "ava-2027-floral-v1";
+const CACHE = "ava-2027-floral-v2";
 const ASSETS = [
   "./",
   "./index.html",
   "./manifest.webmanifest",
   "./icons/icon-192.png",
   "./icons/icon-512.png",
-  "./icons/apple-touch-icon.png"
+  "./icons/apple-touch-icon.png",
+  "./art/bouquet.webp",
+  "./art/sidebar-cluster.webp",
+  "./art/garland.webp",
+  "./art/card-blossom.webp",
+  "./art/corner-spray.webp",
+  "./art/floral-pattern.jpg"
 ];
 
 self.addEventListener("install", function (event) {

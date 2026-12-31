@@ -46,10 +46,9 @@
     html, body { margin: 0; min-height: 100%; }
     body {
       font-family: var(--font-body);
-      background:
-        radial-gradient(circle at 12% 8%, rgba(216, 180, 254, 0.35), transparent 28%),
-        radial-gradient(circle at 92% 18%, rgba(251, 207, 232, 0.4), transparent 26%),
-        var(--bg);
+      background-color: var(--bg);
+      background-image: url("./art/floral-pattern.jpg");
+      background-size: 280px 280px;
       color: var(--text);
       line-height: 1.45;
     }
@@ -69,13 +68,12 @@
       position: fixed;
       pointer-events: none;
       z-index: 0;
-      opacity: 0.9;
     }
-    .flora svg { display: block; width: 100%; height: auto; }
-    .flora-tl { top: 8px; left: 8px; width: 92px; }
-    .flora-tr { top: 10px; right: 10px; width: 86px; }
-    .flora-bl { bottom: 10px; left: 10px; width: 80px; }
-    .flora-br { bottom: 12px; right: 12px; width: 88px; }
+    .flora img { display: block; width: 100%; height: auto; }
+    .flora-tl { top: 0; left: 0; width: 150px; }
+    .flora-tr { top: 0; right: 0; width: 168px; transform: scaleX(-1); }
+    .flora-bl { bottom: 0; left: 0; width: 140px; transform: scaleY(-1); }
+    .flora-br { bottom: 0; right: 0; width: 150px; transform: scale(-1); }
     .layout, .mobile-nav, .more-sheet, .toast, .install-hint { position: relative; z-index: 1; }
 
     .layout { min-height: 100vh; display: flex; }
@@ -83,7 +81,7 @@
       width: var(--sidebar-w);
       background: linear-gradient(#F8F0FF, var(--sidebar));
       color: var(--text);
-      padding: 28px 16px 108px;
+      padding: 28px 16px 168px;
       display: flex;
       flex-direction: column;
       position: sticky;
@@ -142,11 +140,19 @@
     .side-note { color: var(--sidebar-muted); font-size: 12px; padding: 10px 12px 0; }
     .side-flora {
       position: absolute;
-      left: 10px; right: 10px; bottom: 8px;
-      height: 92px;
+      left: 4px; right: 4px; bottom: 4px;
+      height: 156px;
       pointer-events: none;
     }
-    .side-flora svg { width: 100%; height: 100%; }
+    .side-flora img { width: 100%; height: 100%; object-fit: contain; object-position: bottom center; }
+    .page-garland {
+      pointer-events: none;
+      height: 78px;
+      margin: 8px auto 10px;
+      width: min(1180px, 100%);
+      padding: 0 28px;
+    }
+    .page-garland img { display: block; width: 100%; height: 78px; object-fit: contain; }
 
     .main-wrap { flex: 1; min-width: 0; display: flex; flex-direction: column; }
     .mobile-top, .mobile-nav, .more-sheet { display: none; }
@@ -163,6 +169,21 @@
       gap: 16px;
       margin-bottom: 18px;
       flex-wrap: wrap;
+      position: relative;
+      padding: 12px 108px 12px 14px;
+      min-height: 72px;
+      background: rgba(255, 251, 255, 0.88);
+      border-radius: 16px;
+    }
+    .page-head::after {
+      content: "";
+      position: absolute;
+      right: 0;
+      top: -6px;
+      width: 86px;
+      height: 86px;
+      pointer-events: none;
+      background: url("./art/corner-spray.webp") right top / contain no-repeat;
     }
     .page-head h1 { font-size: 38px; }
     .page-sub { color: var(--muted); margin-top: 4px; }
@@ -181,11 +202,11 @@
       position: absolute;
       right: 8px;
       top: 8px;
-      width: 34px;
-      height: 34px;
+      width: 48px;
+      height: 48px;
       pointer-events: none;
-      opacity: 0.55;
-      background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Ccircle cx='32' cy='22' r='8' fill='%23E9D5FF'/%3E%3Ccircle cx='42' cy='32' r='8' fill='%23F5D0FE'/%3E%3Ccircle cx='32' cy='42' r='8' fill='%23DDD6FE'/%3E%3Ccircle cx='22' cy='32' r='8' fill='%23FBCFE8'/%3E%3Ccircle cx='32' cy='32' r='6' fill='%23FDE68A'/%3E%3C/svg%3E") center / contain no-repeat;
+      opacity: 0.95;
+      background: url("./art/card-blossom.webp") center / contain no-repeat;
     }
     .card h2 { font-size: 24px; margin-bottom: 12px; padding-right: 28px; }
     .card-head {
@@ -206,8 +227,9 @@
       background: linear-gradient(135deg, #F8EEFF, #E9D5FF 55%, #F5D0FE);
       color: var(--text);
       border-radius: 24px;
-      padding: 28px 28px 24px;
+      padding: 28px 300px 24px 28px;
       margin-bottom: 18px;
+      min-height: 280px;
       box-shadow: var(--shadow);
       position: relative;
       overflow: hidden;
@@ -215,23 +237,30 @@
     }
     .hero-flora {
       position: absolute;
-      right: 8px;
-      top: 8px;
-      width: 150px;
+      right: -18px;
+      top: -12px;
+      width: 310px;
       pointer-events: none;
-      opacity: 0.95;
     }
-    .hero-flora svg { width: 100%; height: auto; display: block; }
-    .hero-date { color: var(--muted); font-size: 14px; position: relative; z-index: 1; }
+    .hero-flora img { width: 100%; height: auto; display: block; }
+    .hero-date {
+      color: var(--muted);
+      font-size: 14px;
+      line-height: 1.4;
+      margin: 0 0 16px;
+      position: relative;
+      z-index: 1;
+    }
     .greeting {
       font-family: var(--font-script);
       font-size: clamp(46px, 6vw, 70px);
-      line-height: 1;
-      margin: 6px 0 10px;
+      line-height: 1.25;
+      margin: 0 0 12px;
+      padding-top: 8px;
       color: #5B21B6;
       position: relative;
       z-index: 1;
-      max-width: calc(100% - 120px);
+      max-width: 100%;
     }
     .quote-row {
       display: flex;
@@ -497,7 +526,7 @@
       background: #FBF7FF;
       text-align: center;
     }
-    .empty-flora { display: block; width: 42px; height: 42px; margin: 0 auto 8px; }
+    .empty-flora { display: block; width: 64px; height: 64px; margin: 0 auto 8px; object-fit: contain; }
     .empty strong { display: block; color: var(--text); margin-bottom: 4px; font-family: var(--font-display); font-size: 20px; }
 
     .group { margin-bottom: 16px; }
@@ -781,16 +810,20 @@
       .post-row { grid-template-columns: 1fr; }
       main { padding: 18px 14px 96px; }
       .page-head h1 { font-size: 30px; }
-      .hero { padding: 22px 18px; }
+      .hero { padding: 22px 18px 210px; min-height: 0; }
       .month-day { min-height: 72px; }
-      .hero-flora { width: 96px; }
-      .greeting { max-width: calc(100% - 72px); }
+      .hero-flora { width: 168px; right: -8px; top: auto; bottom: -4px; }
+      .greeting { max-width: 100%; }
+      .page-garland { height: 56px; padding: 0 14px; }
+      .page-garland img { height: 56px; }
+      .page-head { padding: 10px 72px 10px 12px; min-height: 64px; }
+      .page-head::after { width: 56px; height: 56px; }
     }
 
     @media (max-width: 800px) {
       .sidebar { display: none; }
       .layout { display: block; }
-      .flora-tl, .flora-tr { width: 58px; }
+      .flora-tl, .flora-tr { width: 78px; }
       .flora-bl, .flora-br { display: none; }
       .mobile-top {
         display: flex;
@@ -809,11 +842,12 @@
       .mobile-top .brand-title { font-size: 24px; margin: 0; }
       .mobile-flora {
         position: absolute;
-        right: 92px;
+        left: 148px;
         top: 8px;
-        width: 36px;
+        width: 40px;
         pointer-events: none;
       }
+      .mobile-flora img { width: 100%; height: auto; display: block; }
       .mobile-nav {
         display: flex;
         position: fixed;
@@ -869,16 +903,17 @@
       .date-strip { gap: 4px; }
       .timer-face, .pomo-face { font-size: 52px; }
       .card-head .muted { width: 100%; }
-      .card::after { width: 26px; height: 26px; }
+      .card::after { width: 36px; height: 36px; }
+      .greeting { font-size: 42px; padding-top: 10px; }
     }
   </style>
 </head>
 <body>
   <a class="skip" href="#main">Skip to content</a>
-  <div class="flora flora-tl" aria-hidden="true"><svg viewBox="0 0 120 120" aria-hidden="true"><path d="M60 112 C58 86 42 78 30 84" fill="none" stroke="#7C9A72" stroke-width="3"/><path d="M60 112 C64 88 82 80 94 88" fill="none" stroke="#7C9A72" stroke-width="3"/><ellipse cx="60" cy="46" rx="16" ry="20" fill="#E9D5FF"/><ellipse cx="42" cy="58" rx="16" ry="20" fill="#F5D0FE" transform="rotate(-35 42 58)"/><ellipse cx="78" cy="58" rx="16" ry="20" fill="#DDD6FE" transform="rotate(35 78 58)"/><ellipse cx="50" cy="38" rx="14" ry="18" fill="#FBCFE8" transform="rotate(-20 50 38)"/><ellipse cx="72" cy="38" rx="14" ry="18" fill="#F3E8FF" transform="rotate(20 72 38)"/><circle cx="60" cy="52" r="9" fill="#FDE68A"/></svg></div>
-  <div class="flora flora-tr" aria-hidden="true"><svg viewBox="0 0 180 120" aria-hidden="true"><path d="M20 110 C50 80 70 70 90 40" fill="none" stroke="#86A37A" stroke-width="3"/><path d="M90 40 C110 58 140 62 168 48" fill="none" stroke="#86A37A" stroke-width="3"/><circle cx="90" cy="36" r="10" fill="#E9D5FF"/><circle cx="102" cy="46" r="10" fill="#F5D0FE"/><circle cx="80" cy="48" r="10" fill="#DDD6FE"/><circle cx="92" cy="50" r="6" fill="#FDE68A"/><circle cx="150" cy="46" r="8" fill="#FBCFE8"/><circle cx="160" cy="54" r="8" fill="#E9D5FF"/><circle cx="142" cy="56" r="8" fill="#DDD6FE"/><circle cx="152" cy="56" r="5" fill="#FDE68A"/></svg></div>
-  <div class="flora flora-bl" aria-hidden="true"><svg viewBox="0 0 120 120" aria-hidden="true"><path d="M60 112 C58 86 42 78 30 84" fill="none" stroke="#7C9A72" stroke-width="3"/><path d="M60 112 C64 88 82 80 94 88" fill="none" stroke="#7C9A72" stroke-width="3"/><ellipse cx="60" cy="46" rx="16" ry="20" fill="#E9D5FF"/><ellipse cx="42" cy="58" rx="16" ry="20" fill="#F5D0FE" transform="rotate(-35 42 58)"/><ellipse cx="78" cy="58" rx="16" ry="20" fill="#DDD6FE" transform="rotate(35 78 58)"/><ellipse cx="50" cy="38" rx="14" ry="18" fill="#FBCFE8" transform="rotate(-20 50 38)"/><ellipse cx="72" cy="38" rx="14" ry="18" fill="#F3E8FF" transform="rotate(20 72 38)"/><circle cx="60" cy="52" r="9" fill="#FDE68A"/></svg></div>
-  <div class="flora flora-br" aria-hidden="true"><svg viewBox="0 0 180 120" aria-hidden="true"><path d="M20 110 C50 80 70 70 90 40" fill="none" stroke="#86A37A" stroke-width="3"/><path d="M90 40 C110 58 140 62 168 48" fill="none" stroke="#86A37A" stroke-width="3"/><circle cx="90" cy="36" r="10" fill="#E9D5FF"/><circle cx="102" cy="46" r="10" fill="#F5D0FE"/><circle cx="80" cy="48" r="10" fill="#DDD6FE"/><circle cx="92" cy="50" r="6" fill="#FDE68A"/><circle cx="150" cy="46" r="8" fill="#FBCFE8"/><circle cx="160" cy="54" r="8" fill="#E9D5FF"/><circle cx="142" cy="56" r="8" fill="#DDD6FE"/><circle cx="152" cy="56" r="5" fill="#FDE68A"/></svg></div>
+  <div class="flora flora-tl" aria-hidden="true"><img src="./art/corner-spray.webp" alt="" /></div>
+  <div class="flora flora-tr" aria-hidden="true"><img src="./art/corner-spray.webp" alt="" /></div>
+  <div class="flora flora-bl" aria-hidden="true"><img src="./art/corner-spray.webp" alt="" /></div>
+  <div class="flora flora-br" aria-hidden="true"><img src="./art/corner-spray.webp" alt="" /></div>
   <div class="layout">
     <aside class="sidebar" aria-label="Planner sections">
       <div class="brand">
@@ -893,7 +928,7 @@
         </button>
         <p class="side-note">Saved in this browser</p>
       </div>
-      <div class="side-flora" aria-hidden="true"><svg viewBox="0 0 180 120" aria-hidden="true"><path d="M20 110 C50 80 70 70 90 40" fill="none" stroke="#86A37A" stroke-width="3"/><path d="M90 40 C110 58 140 62 168 48" fill="none" stroke="#86A37A" stroke-width="3"/><circle cx="90" cy="36" r="10" fill="#E9D5FF"/><circle cx="102" cy="46" r="10" fill="#F5D0FE"/><circle cx="80" cy="48" r="10" fill="#DDD6FE"/><circle cx="92" cy="50" r="6" fill="#FDE68A"/><circle cx="150" cy="46" r="8" fill="#FBCFE8"/><circle cx="160" cy="54" r="8" fill="#E9D5FF"/><circle cx="142" cy="56" r="8" fill="#DDD6FE"/><circle cx="152" cy="56" r="5" fill="#FDE68A"/></svg></div>
+      <div class="side-flora" aria-hidden="true"><img src="./art/sidebar-cluster.webp" alt="" /></div>
     </aside>
     <div class="main-wrap">
       <header class="mobile-top">
@@ -901,10 +936,11 @@
           <div class="brand-kicker">Digital planner</div>
           <div class="brand-title" id="mobile-brand">Ava 2027</div>
         </div>
-        <div class="mobile-flora" aria-hidden="true"><svg viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="20" r="9" fill="#E9D5FF"/><circle cx="44" cy="32" r="9" fill="#F5D0FE"/><circle cx="32" cy="44" r="9" fill="#DDD6FE"/><circle cx="20" cy="32" r="9" fill="#FBCFE8"/><circle cx="32" cy="32" r="7" fill="#FDE68A"/></svg></div>
+        <div class="mobile-flora" aria-hidden="true"><img src="./art/card-blossom.webp" alt="" /></div>
         <button type="button" class="btn-light btn-small" data-page="settings">Settings</button>
       </header>
       <div class="install-hint" id="install-hint">On iPhone, tap Share, then Add to Home Screen to keep this planner as an app.</div>
+      <div class="page-garland" aria-hidden="true"><img src="./art/garland.webp" alt="" /></div>
       <main id="main" tabindex="-1"></main>
     </div>
   </div>
@@ -935,8 +971,8 @@
     var SYNC_PASS_KEY = "ava-2027-sync-pass";
     var SYNC_REV_KEY = "ava-2027-sync-rev";
     var VISION_DB = "ava-2027-vision";
-    var FLOWER_SMALL = '<svg class="empty-flora" viewBox="0 0 64 64" aria-hidden="true"><circle cx="32" cy="20" r="9" fill="#E9D5FF"/><circle cx="44" cy="32" r="9" fill="#F5D0FE"/><circle cx="32" cy="44" r="9" fill="#DDD6FE"/><circle cx="20" cy="32" r="9" fill="#FBCFE8"/><circle cx="32" cy="32" r="7" fill="#FDE68A"/></svg>';
-    var HERO_FLORA = '<div class="hero-flora" aria-hidden="true"><svg viewBox="0 0 180 120"><path d="M20 110 C50 80 70 70 90 40" fill="none" stroke="#86A37A" stroke-width="3"/><path d="M90 40 C110 58 140 62 168 48" fill="none" stroke="#86A37A" stroke-width="3"/><circle cx="90" cy="36" r="10" fill="#E9D5FF"/><circle cx="102" cy="46" r="10" fill="#F5D0FE"/><circle cx="80" cy="48" r="10" fill="#DDD6FE"/><circle cx="92" cy="50" r="6" fill="#FDE68A"/><circle cx="150" cy="46" r="8" fill="#FBCFE8"/><circle cx="160" cy="54" r="8" fill="#E9D5FF"/><circle cx="142" cy="56" r="8" fill="#DDD6FE"/><circle cx="152" cy="56" r="5" fill="#FDE68A"/></svg></div>';
+    var FLOWER_SMALL = '<img class="empty-flora" src="./art/card-blossom.webp" alt="" />';
+    var HERO_FLORA = '<div class="hero-flora" aria-hidden="true"><img src="./art/bouquet.webp" alt="" /></div>';
     var ICONS = {
       home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 11.5 12 4l8 7.5V20a1 1 0 0 1-1 1h-5v-6H10v6H5a1 1 0 0 1-1-1z"/></svg>',
       calendar: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 10h18"/></svg>',
@@ -1347,7 +1383,7 @@
             '<button type="button" class="btn" data-action="ask-gemini">Ask Gemini</button>' +
             '<button type="button" class="btn" data-action="ask-grok">Ask Grok</button>' +
           "</div>" +
-          (ui.aiNote ? '<p class="ai-note">' + esc(ui.aiNote) + "</p>" : '<p class="ai-note">Gemini and Grok open in a new tab. The prompt is always copied so you can paste it. Journal entries are never included.</p>') +
+          (ui.aiNote ? '<p class="ai-note">' + esc(ui.aiNote) + "</p>" : '<p class="ai-note">Copies a prompt. Journal stays private.</p>') +
         "</section>" +
         '<div class="home-grid">' +
           '<section class="card span-2"><div class="card-head"><h2>Today’s priorities</h2><span class="muted small">' + esc(formatLong(ui.selectedDay)) + "</span></div>" +
@@ -1442,7 +1478,7 @@
           '<form class="form-grid" style="margin-top:12px" data-form="tile">' +
             '<label class="field">Title<input name="title" type="text" maxlength="80" /></label>' +
             '<label class="field">Notes<input name="notes" type="text" maxlength="200" /></label>' +
-            '<label class="field full">Photo<input name="photo" type="file" accept="image/*" /></label>' +
+            '<div class="field full"><span>Photo</span><label class="btn-light file-btn">Choose photo<input name="photo" type="file" accept="image/*" /></label></div>' +
             '<div class="full"><button class="btn" type="submit">Add to board</button></div>' +
           "</form></section>"
       );
@@ -2731,11 +2767,7 @@
       var copied = await copyPrompt(prompt);
       var url = kind === "grok" ? "https://grok.com/?q=" + encodeURIComponent(prompt) : "https://gemini.google.com/app";
       window.open(url, "_blank", "noopener,noreferrer");
-      ui.aiNote = copied
-        ? (kind === "grok"
-          ? "Prompt copied. Grok was opened with the prompt in the URL when that is supported. Paste if the box is empty."
-          : "Prompt copied. Gemini does not reliably prefill from a URL, so paste the prompt into the new tab.")
-        : "Could not copy automatically. Copy the prompt from the note and paste it into the new tab.";
+      ui.aiNote = copied ? "Prompt copied. Paste if needed." : "Copy the prompt and paste it.";
       toast(copied ? "Prompt copied" : "Copy the prompt manually");
       render();
     }
